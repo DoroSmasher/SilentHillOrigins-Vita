@@ -32,6 +32,9 @@ The port is made by **DoroSmasher**. The code was written with AI: **Claude Opus
 
 1. Put the console's shader compiler at `ur0:data/libshacccg.suprx`.
    [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) installs it in one step.
+   Every shader the game uses ships precompiled inside the package, so in normal play the compiler never runs. It is
+   the safety net: if a shader is ever missing from the package or fails its integrity check, the game builds it on
+   the spot instead of crashing.
 2. Build the package from your image (below).
 3. Install `FOR_VITA/SilentHillOrigins.vpk` with VitaShell.
 4. Copy `FOR_VITA/ux0/data/sho_native/game.iso` to `ux0:data/sho_native/` on the Vita.
