@@ -1,0 +1,132 @@
+# Silent Hill Origins for PS Vita
+
+A native PS Vita port of *Silent Hill Origins* (PSP). The game's program is statically recompiled from MIPS to C and
+built as a Vita application. Rendering, physics, animation, sound, movies and the camera run as native Vita code: the
+game draws straight to the Vita GPU through our own RenderWare driver, at 960×544 with 4× MSAA, at up to 60 FPS.
+
+You need your own copy of the game: the USA PSP release (**ULUS10285**) as a `.iso` image. This repository holds only
+our code. Everything that comes from the game is read from your image.
+
+## Features
+
+- **Native 960×544.** The scene is rendered at twice the PSP resolution, not upscaled. 4× MSAA on the main scene.
+- **60 FPS.** Over a 222-point automated tour of the game the median frame is 16.68 ms, with 216 points at 55+ FPS.
+  The opening truck scene runs at 60 FPS with the flashlight on, and fights hold 60.
+- **The game's own look.** Flashlight, shadows, fog, film grain and brightness are matched to the original running
+  on PSP hardware.
+- **Free third-person camera.** "Camera: Classic / Free" in the New Game menu. Free orbits with the right stick with
+  inertia, eases back behind Travis when he moves, L snaps it behind him, and it stays out of walls and ceilings.
+  Scripted cameras (cutscenes, the peephole, grabs) stay the game's own.
+- **Hardware movie decoding.** Story movies are decoded by the Vita's H.264 hardware decoder straight from the game's
+  own movie files. Music and movie sound (ATRAC3 / ATRAC3plus) are decoded on the Vita.
+- **PS2 extras** from your own PS2 copy (Europe, SLES-55147), both optional:
+  - Travis's PS2 model: 4442 triangles instead of 2133, 256×256 textures, animated fingers;
+  - the PS2 movies at 960×544.
+- **System integration.** The Vita's system language, the Vita's system fonts (`ScePgf`), save data with thumbnails
+  in the Vita's save system.
+
+## Install
+
+1. Put the console's shader compiler at `ur0:data/libshacccg.suprx`.
+   [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) installs it in one step.
+2. Build the package from your image (below).
+3. Install `FOR_VITA/SilentHillOrigins.vpk` with VitaShell.
+4. Copy `FOR_VITA/ux0/data/sho_native/game.iso` to `ux0:data/sho_native/` on the Vita.
+
+## Build
+
+Requirements: Windows, Python 3.11+, [VitaSDK](https://vitasdk.org) (`VITASDK` set, or `--sdk`),
+[Zig](https://ziglang.org).
+
+```
+python builder/sho_builder.py --iso "<ULUS10285>.iso" --work <empty folder> --zig <path to zig.exe>
+```
+
+The builder:
+
+1. checks the image (disc ID and the SHA-256 of the game's program);
+2. recompiles the game's program into C (`builder/make_game_code.py`);
+3. reads the movie table from the image (`builder/make_movie_table.py`);
+4. reads the debug menu's zone tables from the image (`extract_debug_zones.py`);
+5. builds the Vita executable and package (`vita_game/build.py`);
+6. puts the result in `<work>/FOR_VITA`.
+
+A build takes about 10 minutes. Add `--ps2-iso <SLES-55147 image>` to build the PS2 Travis model
+(`ux0:data/sho_native/ps2/travis.bin`). PS2 movies go to `ux0:data/sho_native/movies_hd/` as `<NAME>.h264`
+(960×544 H.264): a movie with a file there plays in HD, the rest play as on the PSP.
+
+## How it works
+
+### Recompiled game code
+
+[psprecomp](https://github.com/sp00nznet/psprecomp) translates every MIPS instruction of the game's program into C,
+which is compiled for the Vita's Cortex-A9. The game's memory is a host block with the PSP's address layout. Firmware
+calls are dispatched by NID to C handlers (I/O, threads, display, audio, save data). Disc reads come from your image.
+
+### Native code on top
+
+The recompiled program is the base, and whole subsystems are replaced with native Vita code that reads the game's
+objects and does the work in Vita terms: the graphics driver, physics, skinning and animation, the sound engine,
+movies, the player and the camera. Each replacement is checked against the original's behaviour on the device and
+switched in piece by piece.
+
+### VRW: a Vita RenderWare driver
+
+The game is built on RenderWare. Instead of emulating the PSP's graphics chip, VRW replaces RenderWare's platform
+driver, the way RenderWare games were moved between consoles:
+
+| Layer | Job |
+|---|---|
+| Game and RenderWare | Gameplay, scene traversal, animation, render requests (recompiled original code). |
+| Game adapter (`vita_game/vrw_game.c`) | Reads the game's RenderWare objects (camera, rasters, materials, geometry, bone palettes) and hands plain values to the driver. |
+| Core (`vita_game/vrw/`) | Textures, meshes, render state, caching and a frame description in the driver's own types. No PSP code, no Vita API. |
+| Vita backend (`vita_game/vrw_gxm/`) | GPU memory, textures, shaders, passes and presentation through GXM. |
+
+Models and textures live in GPU memory (CDRAM) from load time. Shaders are our own Cg programs, shipped precompiled.
+
+### Threads
+
+Applications get three of the Vita's four cores. CPU0 and CPU2 run the game's threads, CPU1 builds and submits each
+frame to the GPU, and the movie decoder and helper work share CPU2.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `builder/` | The PC builder and its steps. |
+| `vita_game/` | The Vita application: native subsystems, HLE, build script. |
+| `vita_game/vrw/`, `vita_game/vrw_gxm/` | The RenderWare driver (core and GXM backend). |
+| `vita_game/frame_mc/` | Camera, including the free camera (`cam3p.inc`). |
+| `vita_gxm/` | GXM support code. |
+| `gpu/` | Graphics backend code from last-raven-recomp. |
+| `repo/` | The psprecomp recompiler and runtime. |
+| `third_party/` | GPU profiler headers. |
+| `licenses/` | Licence texts of third-party work. |
+
+The full story of the port, with measurements, mistakes and what worked, is in [PORT_JOURNEY.md](PORT_JOURNEY.md).
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). Third-party parts keep their own licences (the FFmpeg ATRAC decoders are LGPL-2.1), see
+[THIRD_PARTY.md](THIRD_PARTY.md). *Silent Hill* is a trademark of Konami; this is a fan project.
+
+## Credits
+
+- **sp00nznet**: [psprecomp](https://github.com/sp00nznet/psprecomp), the PSP recompiler and runtime this port is
+  built on.
+- **Sifayne**: the Last Raven fork of psprecomp ([Sifayne/psprecomp](https://github.com/Sifayne/psprecomp)) and
+  [last-raven-recomp](https://github.com/Sifayne/last-raven-recomp), whose runtime work and graphics backend we
+  took.
+- **moonlessformless**: [PS2 Cam Acolyte](https://github.com/moonlessformless/ps2_cam_acolyte). Our free camera
+  takes its "Modern Controls" camera for Silent Hill Origins as the base and extends it. BSD-3-Clause, notice in
+  [licenses/ps2_cam_acolyte-BSD-3-Clause.txt](licenses/ps2_cam_acolyte-BSD-3-Clause.txt).
+- **Rinnegatamante**: [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D), which installs the console's
+  shader compiler our shaders are compiled with.
+- **shoui520**: [psp2-cex-gpues4-prof](https://github.com/shoui520/psp2-cex-gpues4-prof), the GPU profiling headers.
+- **FFmpeg** developers: [FFmpeg](https://ffmpeg.org) ATRAC3 / ATRAC3plus decoders.
+- **aap**: [librw](https://github.com/aap/librw), the reference for the PS2 RenderWare geometry format.
+- **Psycrow101**: [Blender-3D-RW-Anm-plugin](https://github.com/Psycrow101/Blender-3D-RW-Anm-plugin), the reference
+  for the PS2 animation format.
+- **Sean Barrett**: [stb](https://github.com/nothings/stb).
+- **Jean-loup Gailly and Mark Adler**: [zlib](https://zlib.net).
+- **VitaSDK** team: [VitaSDK](https://vitasdk.org).
