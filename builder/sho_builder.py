@@ -13,6 +13,9 @@ Option --ps2-iso <PS2 Europe SLES-55147 image>: models from the PS2 version (Tra
 Alessa, the nurses, Momma, the straight jackets, Flauros, Ariel, the guns and some hand weapons: meshes, textures,
 Travis's fingers and face) as ux0/data/sho_native/ps2/ps2pack.bin (make_ps2_pack.py, standard library only).
 Without it: the PSP models.
+Option --art <livearea_art.zip> (default: livearea_art.zip next to this repository's README, if it is there): the
+LiveArea pictures (pic0.png, livearea/contents/bg0.png, livearea/contents/startup.png). The archive is kept apart
+from the sources; without it the package gets our placeholder pictures.
 Two versions: by default the release candidate (SHO_RELEASE: debug menu = teleport, cheats, items and weapons;
 boot.log = the start line and errors only); --internal = our internal build (every log line, the full debug menu).
 Nothing of the game is stored with the builder: everything game-derived is made here, under <work>.
@@ -108,6 +111,28 @@ def unpack_data():
     atexit.register(lambda: [p.unlink() for p in written if p.exists()])
 
 
+ART_FILES = ('pic0.png', 'livearea/contents/bg0.png', 'livearea/contents/startup.png')
+
+
+def unpack_art(zpath, dst):
+    """The LiveArea pictures from the separate archive: only the three known names, PNG only."""
+    import zipfile
+    if dst.exists(): shutil.rmtree(dst)
+    got = []
+    try:
+        with zipfile.ZipFile(zpath) as z:
+            for name in ART_FILES:
+                if name not in z.namelist(): continue
+                data = z.read(name)
+                if data[:8] != b'\x89PNG\r\n\x1a\n': fail('%s in %s is not a PNG picture' % (name, zpath.name))
+                (dst / name).parent.mkdir(parents=True, exist_ok=True); (dst / name).write_bytes(data); got.append(name)
+    except zipfile.BadZipFile:
+        fail('%s is not a zip archive' % zpath)
+    if not got: fail('%s holds none of: %s' % (zpath.name, ', '.join(ART_FILES)))
+    print('      LiveArea: %d pictures from %s' % (len(got), zpath.name), flush=True)
+    return dst
+
+
 def main():
     ap = argparse.ArgumentParser(description='Silent Hill Origins for PS Vita: build the game from your own image.')
     ap.add_argument('--iso', required=True); ap.add_argument('--work', required=True)
@@ -119,6 +144,7 @@ def main():
     ap.add_argument('--internal', action='store_true', help='our internal build: every log line, the full debug menu')
     ap.add_argument('--ps2-iso', help='optional: the PS2 version, Europe SLES-55147 only: models from the PS2 version')
     ap.add_argument('--ps2-python', default=sys.executable, help='the Python for --ps2-iso (no extra modules needed)')
+    ap.add_argument('--art', help='the LiveArea pictures archive (default: livearea_art.zip in the repository folder)')
     a = ap.parse_args()
     if not a.pack and (ROOT / 'build_record.json').is_file(): a.pack = str(ROOT)   # the players' package is a pack itself
     if not a.pack and not a.zig: ap.error('--zig is needed without a pack')
@@ -176,6 +202,10 @@ def main():
                 'SHO_JOBS': str(max(1, min(16, (os.cpu_count() or 4) - 1)))})
     if a.pack: env['SHO_PLAYER_PACK'] = str(Path(a.pack).resolve())   # build.py: the game's code only, our objects prebuilt
     if a.audit: env['SHO_AUDIT_ROOT_READS'] = str(Path(a.audit).resolve())
+    art = Path(a.art).resolve() if a.art else ROOT / 'livearea_art.zip'
+    if art.is_file(): env['SHO_LIVEAREA_ART'] = str(unpack_art(art, work / 'livearea_art'))
+    elif a.art: fail('the LiveArea pictures archive does not exist: %s' % art)
+    else: print('      LiveArea: placeholder pictures (no livearea_art.zip)', flush=True)
     out.mkdir(exist_ok=True)
     env['SHO_BUILD_MAIN'] = '1'   # the compiled build module runs its build when imported
     run(script(ROOT / 'vita_game/build.py'), logs / 'build.log', env=env, cwd=str(ROOT))

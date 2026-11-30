@@ -1727,7 +1727,10 @@ static void sho_shc_store(uint64_t key,const SceGxmProgram *p){
     # vrw265: the real LiveArea art (livearea_art/, as installed by hand into ur0:appmeta) instead of the SDK's
     # hello_world placeholders, so a package install shows it; template.xml names bg0.png.
     ui=ROOT/'livearea_art/sce_sys'
-    for a in ['icon0.png','pic0.png','livearea/contents/template.xml','livearea/contents/bg0.png','livearea/contents/startup.png']:entries.append((ui/a,'sce_sys/'+a))
+    # builder: the art from the separate archive livearea_art.zip (unpacked by sho_builder.py), file by file over
+    # the placeholders in livearea_art/; without it the placeholders
+    art=Path(os.environ['SHO_LIVEAREA_ART']) if os.environ.get('SHO_LIVEAREA_ART') else None
+    for a in ['icon0.png','pic0.png','livearea/contents/template.xml','livearea/contents/bg0.png','livearea/contents/startup.png']:entries.append(((art/a if art and (art/a).is_file() else ui/a),'sce_sys/'+a))
     # An explicit code-only baseline preserves unchanged shader bytes/cache
     # keys across worktrees with different Git newline settings. Assert their
     # content is unchanged before taking payload bytes from that archive.

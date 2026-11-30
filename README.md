@@ -64,6 +64,10 @@ The builder:
 A build takes about 10 minutes. Add `--ps2-iso <SLES-55147 image>` to also build the PS2 models
 (`ux0:data/sho_native/ps2/ps2pack.bin`, standard library only).
 
+The LiveArea pictures come as a separate archive, `livearea_art.zip`, on the release page. Put it in the repository
+folder (or pass `--art <path>`) and the builder puts the pictures into the package; without it the package gets
+placeholder pictures.
+
 The PS2 movies are made by a separate tool (Python and [FFmpeg](https://ffmpeg.org) with libx264):
 
 ```

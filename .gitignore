@@ -60,3 +60,6 @@ movie_table.h
 !vita_game/movie_table_type.h
 debug_zones.inc
 debug_story_defaults.inc
+
+# The LiveArea pictures archive is shipped apart from the sources (sho_builder.py --art)
+livearea_art.zip
