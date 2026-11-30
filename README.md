@@ -7,6 +7,9 @@ game draws straight to the Vita GPU through our own RenderWare driver, at 960×5
 You need your own copy of the game: the USA PSP release (**ULUS10285**) as a `.iso` image. This repository holds only
 our code. Everything that comes from the game is read from your image.
 
+The port is made by **DoroSmasher**. The code was written with AI: **Claude Opus** (Anthropic) and **ChatGPT Sol**
+(OpenAI), across the model versions that came out during development.
+
 ## Features
 
 - **Native 960×544.** The scene is rendered at twice the PSP resolution, not upscaled. 4× MSAA on the main scene.
@@ -112,6 +115,8 @@ MIT, see [LICENSE](LICENSE). Third-party parts keep their own licences (the FFmp
 
 ## Credits
 
+- **DoroSmasher**: the port, its direction, testing on real hardware, and the LiveArea icon.
+- **Claude Opus** (Anthropic) and **ChatGPT Sol** (OpenAI): code, research and analysis, working with DoroSmasher.
 - **Sam Barlow and the Climax team** for *Silent Hill Origins*: a good Silent Hill made for a handheld, on a short
   schedule.
 - **morluto**: [REA](https://github.com/morluto/rea), the reverse-engineering toolkit nearly all of our native work
