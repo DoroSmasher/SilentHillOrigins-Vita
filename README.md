@@ -112,6 +112,16 @@ MIT, see [LICENSE](LICENSE). Third-party parts keep their own licences (the FFmp
 
 ## Credits
 
+- **Sam Barlow and the Climax team** for *Silent Hill Origins*: a good Silent Hill made for a handheld, on a short
+  schedule.
+- **morluto**: [REA](https://github.com/morluto/rea), the reverse-engineering toolkit nearly all of our native work
+  started from. Its decompilation of the game's program showed us what each function does before we rewrote it.
+- **Kotcrab**: [ghidra-allegrex](https://github.com/kotcrab/ghidra-allegrex), the PSP CPU module for
+  [Ghidra](https://github.com/NationalSecurityAgency/ghidra) behind that decompilation.
+- **The PPSSPP team** (Henrik Rydgård and contributors): [PPSSPP](https://github.com/hrydgard/ppsspp), the reference
+  for how the PSP behaves, and the investigation of this game's rendering in
+  [Silent Hill Origins – graphics investigation](https://github.com/hrydgard/ppsspp/issues/16126), which mapped out
+  its flashlight, shadow and depth tricks.
 - **sp00nznet**: [psprecomp](https://github.com/sp00nznet/psprecomp), the PSP recompiler and runtime this port is
   built on.
 - **Sifayne**: the Last Raven fork of psprecomp ([Sifayne/psprecomp](https://github.com/Sifayne/psprecomp)) and
