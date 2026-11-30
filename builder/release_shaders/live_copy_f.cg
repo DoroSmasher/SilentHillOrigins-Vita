@@ -1,0 +1,42 @@
+/* Exact unblended RGBA8888 -> PSP RGB565 sprite copy, including the original
+ * 4x4 signed dither matrix in guest screen coordinates. One GPU pass: no RAM
+ * round trip, no legacy light/fog/alpha machinery. The host proves eligibility.
+ * u0 inverse guest source dimensions; u1..4 dither rows; u5.x dither enable. */
+float4 main(float4 uvfog : TEXCOORD0,float4 screen : TEXCOORD1,
+ uniform sampler2D tex : TEXUNIT0,uniform float4 u[6]) : COLOR0 {
+#if SHO_CLIP
+ /* Real destination bounds, also keeping this no-depth-write blit in the
+  * shader coverage path rather than opaque visibility processing. */
+ if(screen.x<0||screen.y<0||screen.x>=u[5].z||screen.y>=u[5].w)discard;
+#endif
+#if SHO_FAST
+ /* COPY146: affine vertex program supplies normalized coordinates. Color
+  * intermediates are bounded integers; coordinates/output stay float32. */
+ half3 rgb=floor((half3)saturate(tex2D(tex,uvfog.xy).rgb)*(half)255+(half)0.5);
+#else
+ float3 rgb=floor(saturate(tex2D(tex,uvfog.xy*u[0].xy).rgb)*255+0.5);
+#endif
+ if(u[5].x>0.5){
+  float x=floor(screen.x),y=floor(screen.y);
+  x=x-floor(x/4)*4;y=y-floor(y/4)*4;
+  float4 ditherValues=y<1?u[1]:y<2?u[2]:y<3?u[3]:u[4];
+  float d=x<1?ditherValues.x:x<2?ditherValues.y:x<3?ditherValues.z:ditherValues.w;
+#if SHO_FAST
+  rgb=clamp(rgb+(half)d,(half)0,(half)255);
+#else
+  rgb=clamp(rgb+d,0,255);
+#endif
+ }
+#if SHO_FAST
+ half3 code=floor(rgb*half3(0.125,0.25,0.125));
+ /* floor(q*255/31)=8*q+floor(7*q/31), similarly 4*q+floor(q/21).
+  * Avoid the large product whose half rounding loses integer endpoints. */
+ half3 correction=floor(code*half3(7.0/31.0,1.0/21.0,7.0/31.0)+(half)0.005);
+ half3 unpacked=code*half3(8,4,8)+correction;
+ return float4((float3)unpacked/255,1);
+#else
+ float3 code=floor(rgb/float3(8,4,8));
+ /* Unpack exactly as the guest RGB565 load does, without FP endpoint loss. */
+ return float4(floor(code*255/float3(31,63,31)+0.005)/255,1);
+#endif
+}

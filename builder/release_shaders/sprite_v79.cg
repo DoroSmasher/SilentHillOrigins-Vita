@@ -1,0 +1,83 @@
+/* Claude 79: one transformed GE sprite per instance (sprite79.h).
+ * Per instance: both endpoint positions, raw UVs, colour of endpoint 1 and
+ * flags; per vertex: the corner 0..3 in sho_quad_stream139 order. Produces
+ * the live stream vertex replay_v.cg receives for that corner, then runs
+ * replay_v.cg's own output code, so the live fragment programs are reused. */
+#ifndef SHO_FOG_ONLY
+#define SHO_FOG_ONLY 0
+#endif
+float3 project79(float3 p,float4 spriteU[10]){
+ float4 m=float4(p,1);
+ float cx=dot(spriteU[0],m),cy=dot(spriteU[1],m),cz=dot(spriteU[2],m),cw=dot(spriteU[3],m);
+ float3 s=float3(0,0,0);
+ if(cw>1e-6){
+  float inv=1/cw,nx=cx*inv,ny=cy*inv;
+  if(spriteU[4].w>0.5){s.x=nx*spriteU[4].x+spriteU[4].y-spriteU[4].z;s.y=ny*spriteU[5].x+spriteU[5].y-spriteU[5].z;}
+  else{s.x=nx*240+240;s.y=ny*-136+136;}
+  s.z=spriteU[6].x==0?((cz/cw)*0.5+0.5)*65535:floor(cz*inv*spriteU[6].x+spriteU[6].y);
+ }
+ return s;
+}
+void main(float3 aPosA,float3 aPosB,float4 aRawUV,float4 aColorB,float aFlags,float aCorner,
+ uniform float4 viewport,uniform float4 spriteU[10],
+#if SHO_AFFINE_UV
+ uniform float4 texprep,
+#endif
+#if SHO_VERTEX_LIGHT
+#if SHO_FOG_ONLY
+ uniform float4 transforms[2],
+#else
+ uniform float4 transforms[6],
+#endif
+#if !SHO_FOG_ONLY
+ out float4 lightH : TEXCOORD2,
+#endif
+ out float2 eyeZW : TEXCOORD3,
+#endif
+ out float4 position : POSITION,out float4 color : COLOR0,
+ out float4 uvfog : TEXCOORD0,out float4 screen : TEXCOORD1){
+ float3 a=project79(aPosA,spriteU),b=project79(aPosB,spriteU);
+ /* sho_quad_stream139: x from B at corners 1,2; y from B at corners 2,3. */
+ float corner=aCorner;
+ float x=(corner>0.5&&corner<2.5)?b.x:a.x;
+ float y=corner>1.5?b.y:a.y;
+ float hasUV=aFlags>0.5?1:0;
+ float2 ta=float2((aRawUV.x*spriteU[7].y+spriteU[7].z)*spriteU[7].w,(aRawUV.y*spriteU[8].x+spriteU[8].y)*spriteU[8].z)*hasUV;
+ float2 tb=float2((aRawUV.z*spriteU[7].y+spriteU[7].z)*spriteU[7].w,(aRawUV.w*spriteU[8].x+spriteU[8].y)*spriteU[8].z)*hasUV;
+ /* Transposed UV axes when exactly one screen axis is reversed, compared
+    on the 1/16 grid like the CPU path. */
+ float2 fa=floor(a.xy*16+0.5),fb=floor(b.xy*16+0.5);
+ float swap=((fb.x<fa.x)!=(fb.y<fa.y))?1:0;
+ float2 uv=ta;
+ if(corner>1.5&&corner<2.5)uv=tb;
+ else if(corner>0.5&&corner<1.5)uv=swap>0.5?float2(ta.x,tb.y):float2(tb.x,ta.y);
+ else if(corner>2.5)uv=swap>0.5?float2(tb.x,ta.y):float2(ta.x,tb.y);
+ /* Fog of endpoint B, as sprite180_kernel quantises it. */
+ float fog=255;
+ if(spriteU[6].z>0.5){
+  float f=(spriteU[6].w+dot(spriteU[9],float4(aPosB,1)))*spriteU[7].x;
+  fog=f>0?(f<1?min(floor(f*256),255):255):0;
+ }
+ float3 aPosition=float3(x,y,a.z/65535);
+ float4 aColor=aColorB;
+ float2 aUV=uv;
+ float4 aMeta=float4(fog/255,1,1,0);
+ /* replay_v.cg from here. */
+ position=float4(aPosition.x/viewport.x*2-1,1-aPosition.y/viewport.y*2,aPosition.z*2-1,1);
+ color=aColor;
+ uvfog=float4(aUV*aMeta.y,aMeta.z*aMeta.y,aMeta.x);
+#if SHO_AFFINE_UV
+ uvfog.xy=(aUV*aMeta.y/texprep.z)*texprep.xy;
+ uvfog.xy*=float2(viewport.z,viewport.w);
+ uvfog.z=1;
+#endif
+ screen=float4(aPosition,1);
+#if SHO_VERTEX_LIGHT
+#if !SHO_FOG_ONLY
+ lightH=float4(dot(transforms[0],screen),dot(transforms[1],screen),dot(transforms[2],screen),dot(transforms[3],screen));
+ eyeZW=float2(dot(transforms[4],screen),dot(transforms[5],screen));
+#else
+ eyeZW=float2(dot(transforms[0],screen),dot(transforms[1],screen));
+#endif
+#endif
+}

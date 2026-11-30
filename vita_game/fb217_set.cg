@@ -1,0 +1,5 @@
+__nativecolor __regformat unsigned char4 main(__regformat unsigned char4 dst : FRAGCOLOR,uniform float4 u) : COLOR {
+ unsigned int a=(unsigned int)dst.a;unsigned int w=(unsigned int)u.y;unsigned int v=(unsigned int)u.x;
+ unsigned int n=(a&~w)|(v&w);
+ return unsigned char4(dst.r,dst.g,dst.b,(unsigned char)n);
+}

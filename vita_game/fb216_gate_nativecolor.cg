@@ -1,0 +1,20 @@
+__nativecolor __regformat unsigned char4 main(__regformat unsigned char4 dst : FRAGCOLOR,uniform float4 u[6]) : COLOR {
+ float4 D=float4((float)dst.r,(float)dst.g,(float)dst.b,(float)dst.a);
+ float a=D.w;float p=1;float m=0;float wa=0;
+ float bits[8];
+ for(int k=0;k<8;k++){bits[k]=fmod(floor(a/p),2);p*=2;}
+ float tm[8]={u[1].x,u[1].y,u[1].z,u[1].w,u[2].x,u[2].y,u[2].z,u[2].w};
+ float wm[8]={u[3].x,u[3].y,u[3].z,u[3].w,u[4].x,u[4].y,u[4].z,u[4].w};
+ p=1;for(int k=0;k<8;k++){m+=bits[k]*tm[k]*p;wa+=bits[k]*wm[k]*p;p*=2;}
+ if(u[0].w>0.5&&abs(m-u[0].x)>0.5)discard;
+ float r=a;
+ if(u[0].y>0.5&&u[0].y<1.5)r=0;
+ else if(u[0].y<2.5&&u[0].y>1.5)r=u[0].z;
+ else if(u[0].y<3.5&&u[0].y>2.5)r=255-a;
+ else if(u[0].y<4.5&&u[0].y>3.5)r=min(a+1,255);
+ else if(u[0].y>4.5)r=max(a-1,0);
+ p=1;float wr=0;for(int k=0;k<8;k++){wr+=fmod(floor(r/p),2)*wm[k]*p;p*=2;}
+ float na=a-wa+wr;
+ float3 rgb=u[5].w>0.5?u[5].xyz:D.xyz;
+ return unsigned char4(rgb.x,rgb.y,rgb.z,na);
+}

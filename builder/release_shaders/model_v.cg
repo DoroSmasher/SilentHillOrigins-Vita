@@ -1,0 +1,127 @@
+/* Approved interior model batches only. W=1 deliberately matches the frozen
+ * screen-space shader: color/fog are affine, UV is perspective-corrected by
+ * the unchanged fragment shader. No COLOR0*clipW precision amplification. */
+/* Claude 248: GE light configuration as macros. Without SHO_VL they read the
+ * same uniforms as before; a specialized program (SHO_VL 1) receives them as
+ * literals, so disabled lights and untaken light types/kinds compile away. */
+#ifndef SHO_VL
+#define VL_ON geLight[4].w
+#define VL_CA geLight[5].w
+#define VL_CD geLight[6].w
+#define VL_CS geLight[7].w
+#define VL_SEP geLight[33].w
+#define VL_E0 geLight[9].w
+#define VL_T0 geLight[8].w
+#define VL_K0 geLight[10].w
+#define VL_S0 geLight[25].w
+#define VL_E1 geLight[13].w
+#define VL_T1 geLight[12].w
+#define VL_K1 geLight[14].w
+#define VL_S1 geLight[27].w
+#define VL_E2 geLight[17].w
+#define VL_T2 geLight[16].w
+#define VL_K2 geLight[18].w
+#define VL_S2 geLight[29].w
+#define VL_E3 geLight[21].w
+#define VL_T3 geLight[20].w
+#define VL_K3 geLight[22].w
+#define VL_S3 geLight[31].w
+#endif
+float3 litMul(float3 a,float3 b){return floor((2*a+1)*(2*b+1)/1024);}
+float litByte(float a){return clamp(floor(a*256),0,255);}
+/* Claude 167: the GE's x^k (ge.c ge_pow): log2 read as e + (m - 1),
+ * exp2 as 2^n (1 + f). Both pieces are continuous at their joints, so an
+ * off-by-one floor(log2) on the GPU gives the same value. */
+float gePow(float x,float k){
+ if(!(x>0))return 0;
+ float e=floor(log2(x)),m=x/exp2(e);
+ float y=k*(e+(m-1));
+ if(!(y>-126))return 0;
+ float n=floor(y);
+ return (1+(y-n))*exp2(n);
+}
+/* Claude 167: GE light_vertex for every light type and kind. lp.w type
+ * (0 directional, 1 point, 2 spot), ld.w kind (0 diffuse, 1 diffuse and
+ * specular, 2 powered diffuse), at.w spot exponent, sd spot direction times
+ * 1/sqrt(D.D) with the cutoff in w, ls light specular with D.D>0 in w,
+ * eye the view direction with the specular coefficient in w; sep 1 when
+ * the specular colour is separate (not added here). Exponents arrive cut to
+ * 5 bits, colours as bytes, as light_setup leaves them. */
+float3 lightTerm(float3 n,float3 m,float3 ma,float3 md,float3 ms,float4 w0,float4 w1,float4 w2,
+ float4 lp,float4 la,float4 ld,float4 at,float4 sd,float4 ls,float4 eye,float sep,float le,float lt,float lk,float lsp){
+ if(le<0.5)return float3(0,0,0);
+ float3 L=lp.xyz;float attenuation=255,spot=255;
+ if(lt>0.5){
+  L=-(float3(dot(w0.xyz,m),dot(w1.xyz,m),dot(w2.xyz,m))+L);
+  float ll=dot(L,L),d=sqrt(ll),a=(at.x+at.y*d)+at.z*ll;
+  attenuation=litByte(a!=0?1/a:1);L=ll>0?L/d:float3(0,0,0);
+ }
+ if(lt>1.5){
+  float sdot=lsp>0.5?dot(sd.xyz,L):0;
+  if(!(sdot>=sd.w))return float3(0,0,0);
+  float sp=gePow(sdot,at.w);
+  spot=sp>=1?255:litByte(sp);
+ }
+ float ndl=dot(n,L);
+ float dfac=ndl>0?ndl:0;
+ if(lk>1.5&&dfac>0)dfac=gePow(dfac,eye.w);
+ float sfac=0;
+ if(lk>0.5&&lk<1.5&&ndl>=0){
+  float3 h=L+eye.xyz;float hh=dot(h,h);h=hh>0?h/sqrt(hh):float3(0,0,0);
+  float nh=dot(n,h);sfac=gePow(nh,eye.w);
+ }
+ float vd=litByte(dfac),vs=litByte(sfac);
+ float3 t=litMul(la.xyz,ma)+litMul(vd,litMul(ld.xyz,md));
+ float3 r=litMul(spot,litMul(attenuation,t));
+ if(sep<0.5)r+=litMul(spot,litMul(attenuation,litMul(vs,litMul(ls.xyz,ms))));
+ return r;
+}
+void main(float3 aPosition,float4 aColor,float2 aUV,float4 aMeta,
+ uniform float4 modelU[12],uniform float4 geLight[40],
+#if SHO_VERTEX_LIGHT
+ uniform float4 transforms[6],out float4 lightH : TEXCOORD2,out float2 eyeZW : TEXCOORD3,
+#endif
+ out float4 position : POSITION,out float4 color : COLOR0,
+ out float4 uvfog : TEXCOORD0,out float4 screen : TEXCOORD1){
+ if(aMeta.w < -0.5){
+  /* Exact CPU clip output. Same varyings, no second lighting/UV transform. */
+  position=float4(aPosition.x/modelU[7].x*2-1,1-aPosition.y/modelU[7].y*2,aPosition.z*2-1,1);
+  color=aColor;uvfog=float4(aUV*aMeta.y,aMeta.z*aMeta.y,aMeta.x);screen=float4(aPosition.xy,aPosition.z,1);
+#if SHO_VERTEX_LIGHT
+  lightH=float4(dot(transforms[0],screen),dot(transforms[1],screen),dot(transforms[2],screen),dot(transforms[3],screen));
+  eyeZW=float2(dot(transforms[4],screen),dot(transforms[5],screen));
+#endif
+  return;
+ }
+ float4 m=float4(aPosition,1);
+ float4 c=float4(dot(modelU[0],m),dot(modelU[1],m),dot(modelU[2],m),dot(modelU[3],m));
+ float inv=1/c.w;
+ float2 xy=c.xy*inv*modelU[5].xy+modelU[5].zw;
+ float z=clamp(floor(c.z*inv*modelU[6].x+modelU[6].y),0,65535)/65535;
+ float fog=1;
+ if(modelU[7].z>0.5)fog=clamp(floor((modelU[6].z+dot(modelU[4],m))*modelU[6].w*256),0,255)/255;
+ position=float4(xy.x/modelU[7].x*2-1,1-xy.y/modelU[7].y*2,z*2-1,1);
+ color=aColor;
+ if(VL_ON>0.5){
+  float3 n=float3(dot(geLight[0].xyz,aMeta.xyz),dot(geLight[1].xyz,aMeta.xyz),dot(geLight[2].xyz,aMeta.xyz));
+  float nn=dot(n,n);n=nn>0?n/sqrt(nn):float3(0,0,0);
+  float3 vc=floor(aColor.rgb*255+0.5),ma=VL_CA>0.5?vc:geLight[5].xyz,md=VL_CD>0.5?vc:geLight[6].xyz,ms=VL_CS>0.5?vc:geLight[7].xyz;
+  float3 rgb=geLight[3].xyz+litMul(geLight[4].xyz,ma);
+  rgb+=lightTerm(n,aPosition,ma,md,ms,geLight[0],geLight[1],geLight[2],geLight[8],geLight[9],geLight[10],geLight[11],geLight[24],geLight[25],geLight[32],VL_SEP,VL_E0,VL_T0,VL_K0,VL_S0);
+  rgb+=lightTerm(n,aPosition,ma,md,ms,geLight[0],geLight[1],geLight[2],geLight[12],geLight[13],geLight[14],geLight[15],geLight[26],geLight[27],geLight[32],VL_SEP,VL_E1,VL_T1,VL_K1,VL_S1);
+  rgb+=lightTerm(n,aPosition,ma,md,ms,geLight[0],geLight[1],geLight[2],geLight[16],geLight[17],geLight[18],geLight[19],geLight[28],geLight[29],geLight[32],VL_SEP,VL_E2,VL_T2,VL_K2,VL_S2);
+  rgb+=lightTerm(n,aPosition,ma,md,ms,geLight[0],geLight[1],geLight[2],geLight[20],geLight[21],geLight[22],geLight[23],geLight[30],geLight[31],geLight[32],VL_SEP,VL_E3,VL_T3,VL_K3,VL_S3);
+  color=float4(clamp(rgb,0,255)/255,VL_CA>0.5?aColor.a:geLight[3].w/255);
+ }
+ float3 uvq=float3(aUV,1);
+ if(modelU[11].x>0.5){
+  float4 src=m;
+  if(modelU[11].y>0.5)src=float4(aUV/max(modelU[11].zw,float2(1,1)),0,1);
+  uvq=float3(dot(modelU[8],src),dot(modelU[9],src),dot(modelU[10],src));uvq.xy*=modelU[11].zw;
+ }
+ uvfog=float4(uvq*inv,fog);screen=float4(xy,z,1);
+#if SHO_VERTEX_LIGHT
+ lightH=float4(dot(transforms[0],screen),dot(transforms[1],screen),dot(transforms[2],screen),dot(transforms[3],screen));
+ eyeZW=float2(dot(transforms[4],screen),dot(transforms[5],screen));
+#endif
+}

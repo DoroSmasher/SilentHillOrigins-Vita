@@ -1,0 +1,12 @@
+/* Inputs are native world-space particle instances. No screen-coordinate
+   expansion or perspective division on the CPU. Keep near-plane clipping
+   homogeneous: crossing one corner must not discard the entire fog quad. */
+void main(float3 centre:POSITION,float2 corner:TEXCOORD0,float2 halfSize:TEXCOORD1,
+ float2 texcoord:TEXCOORD2,float4 colour:COLOR0,
+ uniform float4 viewProjection[4],uniform float3 cameraRight,uniform float3 cameraUp,
+ out float4 position:POSITION,out float2 uv:TEXCOORD0,out float4 tint:COLOR0)
+{
+ float3 world=centre+cameraRight*(corner.x*halfSize.x)+cameraUp*(corner.y*halfSize.y);
+ position=world.x*viewProjection[0]+world.y*viewProjection[1]+world.z*viewProjection[2]+viewProjection[3];
+ uv=texcoord;tint=colour;
+}

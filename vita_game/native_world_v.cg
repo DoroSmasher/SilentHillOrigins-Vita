@@ -1,0 +1,20 @@
+void main(float3 point:POSITION,float2 texcoord:TEXCOORD0,float4 colour:COLOR0,
+ float4 weights:TEXCOORD1,float4 boneIndex:TEXCOORD2,
+ float4 extraWeights:TEXCOORD3,float4 extraBoneIndex:TEXCOORD4,
+ uniform float4 world[4],uniform float4 viewProjection[4],uniform float4 boneMatrices[32],uniform float skinned,
+ out float4 position:POSITION,out float2 uv:TEXCOORD0,out float4 tint:COLOR0)
+{
+ float4 local=float4(point,1);
+ if(skinned>.5){
+  local=float4(0,0,0,0);
+  for(int k=0;k<4;k++){
+   int b=(int)boneIndex[k]*4;
+   local+=weights[k]*(point.x*boneMatrices[b]+point.y*boneMatrices[b+1]+point.z*boneMatrices[b+2]+boneMatrices[b+3]);
+   b=(int)extraBoneIndex[k]*4;
+   local+=extraWeights[k]*(point.x*boneMatrices[b]+point.y*boneMatrices[b+1]+point.z*boneMatrices[b+2]+boneMatrices[b+3]);
+  }
+ }
+ float4 p=local.x*world[0]+local.y*world[1]+local.z*world[2]+local.w*world[3];
+ position=p.x*viewProjection[0]+p.y*viewProjection[1]+p.z*viewProjection[2]+p.w*viewProjection[3];
+ uv=texcoord;tint=colour;
+}

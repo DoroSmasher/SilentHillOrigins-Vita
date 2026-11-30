@@ -17,14 +17,18 @@ The port is made by **DoroSmasher**. The code was written with AI: **Claude Opus
   The opening truck scene runs at 60 FPS with the flashlight on, and fights hold 60.
 - **The game's own look.** Flashlight, shadows, fog, film grain and brightness are matched to the original running
   on PSP hardware.
-- **Free third-person camera.** "Camera: Classic / Free" in the New Game menu. Free orbits with the right stick with
-  inertia, eases back behind Travis when he moves, L snaps it behind him, and it stays out of walls and ceilings.
-  Scripted cameras (cutscenes, the peephole, grabs) stay the game's own.
+- **Free third-person camera.** Free orbits with the right stick with inertia, eases back behind Travis when he
+  moves, L snaps it behind him, and it stays out of walls and ceilings. Scripted cameras (cutscenes, the peephole,
+  grabs) stay the game's own.
+- **Options in the game's own menus.** New Game and Extra Options get Camera (Classic / Free), Camera speed and Noise
+  filter. Extra Options is open from the start; its original rows still unlock as in the original game.
 - **Hardware movie decoding.** Story movies are decoded by the Vita's H.264 hardware decoder straight from the game's
   own movie files. Music and movie sound (ATRAC3 / ATRAC3plus) are decoded on the Vita.
 - **PS2 extras** from your own PS2 copy (Europe, SLES-55147), both optional:
-  - Travis's PS2 model: 4442 triangles instead of 2133, 256×256 textures, animated fingers;
-  - the PS2 movies at 960×544.
+  - the PS2 models: Travis and his costumes, Travis with Alessa, the nurses, Momma, Straight Jacket, Flauros, Ariel
+    and the weapons, up to twice the triangles and 256×256 textures (Travis: 4442 triangles instead of 2133, with
+    animated fingers and face);
+  - every story movie at 960×544, in sync with the PSP sound and subtitles.
 - **System integration.** The Vita's system language, the Vita's system fonts (`ScePgf`), save data with thumbnails
   in the Vita's save system.
 
@@ -57,9 +61,18 @@ The builder:
 5. builds the Vita executable and package (`vita_game/build.py`);
 6. puts the result in `<work>/FOR_VITA`.
 
-A build takes about 10 minutes. Add `--ps2-iso <SLES-55147 image>` to build the PS2 Travis model
-(`ux0:data/sho_native/ps2/travis.bin`). PS2 movies go to `ux0:data/sho_native/movies_hd/` as `<NAME>.h264`
-(960×544 H.264): a movie with a file there plays in HD, the rest play as on the PSP.
+A build takes about 10 minutes. Add `--ps2-iso <SLES-55147 image>` to also build the PS2 models
+(`ux0:data/sho_native/ps2/ps2pack.bin`, standard library only).
+
+The PS2 movies are made by a separate tool (Python and [FFmpeg](https://ffmpeg.org) with libx264):
+
+```
+python builder/make_ps2_movies.py --ps2-iso "<SLES-55147>.iso" --psp-iso "<ULUS10285>.iso" --out <folder> [--plan]
+```
+
+It prints its plan, checks both images, converts every story movie to the PSP movie's exact picture count and
+writes `MANIFEST.txt` with each source, command and hash. Copy `<folder>/ux0/data/sho_native/movies_hd/` to the Vita
+(about 206 MB). A movie with a file there plays in HD, the rest play as on the PSP.
 
 ## How it works
 

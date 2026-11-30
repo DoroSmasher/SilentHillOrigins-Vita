@@ -1,0 +1,43 @@
+#ifndef SHO_FOG_ONLY
+#define SHO_FOG_ONLY 0
+#endif
+void main(float3 aPosition, float4 aColor, float2 aUV, float4 aMeta,
+ uniform float4 viewport,
+#if SHO_AFFINE_UV
+ uniform float4 texprep,
+#endif
+#if SHO_VERTEX_LIGHT
+#if SHO_FOG_ONLY
+ uniform float4 transforms[2],
+#else
+ uniform float4 transforms[6],
+#endif
+#if !SHO_FOG_ONLY
+ out float4 lightH : TEXCOORD2,
+#endif
+ out float2 eyeZW : TEXCOORD3,
+#endif
+ out float4 position : POSITION, out float4 color : COLOR0,
+ out float4 uvfog : TEXCOORD0, out float4 screen : TEXCOORD1) {
+ position=float4(aPosition.x/viewport.x*2-1,1-aPosition.y/viewport.y*2,aPosition.z*2-1,1);
+ color=aColor;
+ uvfog=float4(aUV*aMeta.y,aMeta.z*aMeta.y,aMeta.x);
+#if SHO_AFFINE_UV
+ /* texprep.z is the proven constant abs(q*inv_w); xy are texture scale.
+  * Keep the original arithmetic order rather than pre-folding coefficients. */
+ uvfog.xy=(aUV*aMeta.y/texprep.z)*texprep.xy;
+ uvfog.xy*=float2(viewport.z,viewport.w);
+ uvfog.z=1;
+#endif
+ screen=float4(aPosition,1);
+#if SHO_VERTEX_LIGHT
+ /* Interpolate homogeneous coordinates, never the divided/projected result.
+  * Clip W is 1 above, so this is the same linear transform as in the fragment. */
+#if !SHO_FOG_ONLY
+ lightH=float4(dot(transforms[0],screen),dot(transforms[1],screen),dot(transforms[2],screen),dot(transforms[3],screen));
+ eyeZW=float2(dot(transforms[4],screen),dot(transforms[5],screen));
+#else
+ eyeZW=float2(dot(transforms[0],screen),dot(transforms[1],screen));
+#endif
+#endif
+}

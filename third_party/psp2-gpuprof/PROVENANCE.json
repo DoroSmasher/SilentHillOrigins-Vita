@@ -1,0 +1,1 @@
+{"repository":"https://github.com/shoui520/psp2-cex-gpues4-prof","commit":"b12c1a6f5caa91861d3a610bd452c03db1a65574","local_source_changes":false,"build_compatibility":"Remove redundant ksceKernelIsAccessibleRange declaration in build-only copy; GNU11 for SDK asm macros."}

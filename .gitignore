@@ -1,0 +1,62 @@
+# Notes: only the README, the journey and licence/provenance notices are published
+*.md
+!README.md
+!PORT_JOURNEY.md
+!THIRD_PARTY.md
+!gpu/PROVENANCE.md
+!repo/FORK-NOTES.md
+!vita_game/third_party/ffmpeg_atrac/README.md
+!LICENSE*
+!NOTICE*
+!**/LICENSE*
+!**/NOTICE*
+
+# Windows launchers
+*.cmd
+
+# Python
+__pycache__/
+*.pyc
+
+# Build outputs and work folders
+/bringup/
+/build/
+/out/
+/work/
+/objects/
+/logs/
+/inputs/
+/tools/
+*.o
+*.a
+*.d
+*.elf
+*.velf
+*.self
+*.vpk
+*.exe
+*.dll
+*.pdb
+build_record.json
+build-manifest.json
+
+# Anything from the game image or the console (never in this repository)
+*.iso
+*.cso
+*.pmf
+*.bin
+*.BIN
+*.ARC
+*.arc
+*.at3
+*.pcm
+*.atlas
+*.gxp
+*.psp2dmp
+*.gcap
+SH.ARC
+boot.elf
+movie_table.h
+!vita_game/movie_table_type.h
+debug_zones.inc
+debug_story_defaults.inc

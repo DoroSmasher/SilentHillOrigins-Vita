@@ -1,0 +1,425 @@
+#ifndef SHO_R16_SHADOW
+#define SHO_R16_SHADOW 0
+#endif
+#ifndef SHO_STATIC_GREATER
+#define SHO_STATIC_GREATER 0
+#endif
+#ifndef SHO_PCF_UNITS
+#define SHO_PCF_UNITS 0
+#endif
+#ifndef SHO_LIGHT_SCALED
+#define SHO_LIGHT_SCALED 0
+#endif
+#ifndef SHO_R16_CHECK
+#define SHO_R16_CHECK 0
+#endif
+/* Initial diagnostic shader: hardware filtering, no PSP bit-exact rounding.
+ u0 texenable/func/tcc/double; u1 env/fog; u2 fogcolour/light;
+ u3 alpha func/ref/mask/shadow-pass; u4 light strength/shadows/forward/depth scale;
+ u5 depth centre/forward fog end/range; u6..9 screen->light rows;
+ u10..13 screen->eye rows; u14 texture scale; u15..16 exact scissor.
+ u17 texture inverse dimensions / vertical flip.
+*/
+#ifndef SHO_PROBE
+#define SHO_PROBE 0
+#endif
+#ifndef SHO_SPECIALIZED
+#define SHO_SPECIALIZED 0
+#endif
+#ifndef SHO_AFFINE_UV
+#define SHO_AFFINE_UV 0
+#endif
+#ifndef SHO_EARLY_ALPHA
+#define SHO_EARLY_ALPHA 0
+#endif
+#ifndef SHO_HALF_RGB
+#define SHO_HALF_RGB 0
+#endif
+#ifndef SHO_LIGHT_TABLE
+#define SHO_LIGHT_TABLE 0
+#endif
+#ifndef SHO_NO_FLIP
+#define SHO_NO_FLIP 0
+#endif
+#ifndef SHO_ZERO_BEAM
+#define SHO_ZERO_BEAM 0
+#endif
+#ifndef SHO_SHORT_ADDITIVE
+#define SHO_SHORT_ADDITIVE 0
+#endif
+#ifndef SHO_BEAM_REJECT
+#define SHO_BEAM_REJECT 0
+#endif
+#ifndef SHO_COVERAGE
+#define SHO_COVERAGE 0
+#endif
+#ifndef SHO_FIXED_ALPHA
+#define SHO_FIXED_ALPHA 0
+#endif
+#if SHO_HALF_RGB
+ #define SHO_RGB half3
+#else
+ #define SHO_RGB float3
+#endif
+#if SHO_EARLY_ALPHA
+void testAlpha(float a,uniform float4 alpha) {
+#if SHO_ALPHA
+ if(saturate(a)*255+0.5<129)discard;
+#endif
+}
+#endif
+#if SHO_SPECIALIZED
+ #define SHO_USE_PASS SHO_STATE_PASS
+ #define SHO_USE_TCC SHO_STATE_TCC
+ #define SHO_USE_DOUBLE SHO_STATE_DOUBLE
+ #define SHO_USE_WRAP_S SHO_STATE_WRAP_S
+ #define SHO_USE_WRAP_T SHO_STATE_WRAP_T
+ #define SHO_USE_TEXTURE SHO_STATE_TEXTURE
+ #define SHO_USE_FUNCTION SHO_STATE_FUNCTION
+ #define SHO_USE_LIGHT SHO_STATE_LIGHT
+ #define SHO_USE_BASE SHO_STATE_BASE
+ #define SHO_USE_SHADOWS SHO_STATE_SHADOWS
+ #define SHO_USE_EYE_FOG SHO_STATE_FOG_EYE
+ #define SHO_USE_LEGACY_FOG SHO_STATE_FOG_LEGACY
+ #if SHO_STATE_PASS
+  /* Same 65535 scale, supplied in the last row to retain the uniform ABI. */
+  #define SHO_DEPTH_SCALE u[18].w
+ #else
+  #define SHO_DEPTH_SCALE 65535
+ #endif
+#else
+ #define SHO_USE_PASS u[3].w>0.5
+ #define SHO_USE_TCC u[0].z>0.5
+ #define SHO_USE_DOUBLE u[0].w>0.5
+ #define SHO_USE_WRAP_S u[16].x>0.5
+ #define SHO_USE_WRAP_T u[16].y>0.5
+ #define SHO_USE_TEXTURE u[0].x>0.5
+ #define SHO_USE_FUNCTION u[0].y
+ #define SHO_USE_LIGHT u[2].w>0.5
+ #define SHO_USE_BASE u[4].z>0.5&&u[0].x>0.5&&u[0].y>2.5&&u[0].y<3.5
+ #define SHO_USE_SHADOWS u[4].y>0.5
+ #define SHO_USE_EYE_FOG u[4].z>0.5&&u[5].z>0
+ #define SHO_USE_LEGACY_FOG u[1].w>0.5
+ #define SHO_DEPTH_SCALE 65535
+#endif
+#if SHO_LIGHT && SHO_PROBE != 2 && SHO_PROBE != 3 && !SHO_ZERO_BEAM && !SHO_COVERAGE
+float compareShadow(uniform sampler2D shadow, float2 uv,float z) {
+#if SHO_PROBE == 1
+ return 1; /* Diagnostic: all shadow samples replaced by full visibility. */
+#else
+ #if SHO_R16_SHADOW
+ float d=tex2D(shadow,uv).r;
+#if SHO_PCF_UNITS
+ return z>=d ? 1 : 0; /* Caller already included bias; stays normalized. */
+#else
+ return z>=d-0.0035 ? 1 : 0;
+#endif
+#else
+ float2 e=tex2D(shadow,uv).rg;
+#if SHO_PCF_UNITS
+ return z>=dot(e,float2(65280,255)) ? 1 : 0;
+#else
+ float d=dot(e,float2(65280,255))/65535;
+ return z>=d-0.0035 ? 1 : 0;
+#endif
+#endif
+#endif
+}
+#endif
+#if SHO_R16_SHADOW && SHO_SPECIALIZED && SHO_STATE_PASS
+/* COLOR0 is lowered to FP16 on this compiler even when declared float.
+ * Write two UNORM8 bytes to GR88, then sample the same allocation as U16_R.
+ * Each byte survives FP16 output; there is no CPU conversion or extra pass. */
+float4 main(float4 screen : TEXCOORD1,uniform float4 u[19]) : COLOR0 {
+ screen/=screen.w; /* Asset93 homogeneous screen varying. */
+#if SHO_R16_CHECK
+ /* Dedicated device-test program. These branches do NOT enter production. */
+ float code=u[18].x>0.5 ? u[18].y : floor(screen.y)*256+floor(screen.x);
+#else
+ float code=floor(screen.z*u[18].w+0.5);
+#endif
+ float hi=floor(code/256);
+ return float4((code-hi*256)/255,hi/255,0,1);
+}
+#else
+float4 main(float4 color : COLOR0,float4 uvfog : TEXCOORD0,float4 screen : TEXCOORD1,
+#if SHO_VERTEX_LIGHT
+ float4 lightH : TEXCOORD2, float2 eyeZW : TEXCOORD3,
+#endif
+ uniform sampler2D tex : TEXUNIT0, uniform sampler2D shadow : TEXUNIT1,
+#if SHO_LIGHT_TABLE
+ uniform sampler2D lightTable : TEXUNIT2,
+#endif
+#if SHO_LIGHT_TABLE || SHO_LIGHT_SCALED
+ uniform float4 u[20]) : COLOR0 {
+#else
+ uniform float4 u[19]) : COLOR0 {
+#endif
+ /* Light transforms are applied to homogeneous screen in the vertex shader.
+  * Normalize their result by the SAME interpolated screen W. Projective light
+  * XYZ/W cancels this scale, but distance attenuation uses lightH.w itself;
+  * leaving it homogeneous incorrectly ties brightness to camera clip W.
+  * Eye Z/W already cancels the common scale and does not need another divide. */
+ float invScreenW=1/screen.w;
+ screen*=invScreenW;
+#if SHO_R16_CHECK
+ float code=floor(tex2D(shadow,screen.xy/u[0].xy).r*u[18].w+0.5);
+ return float4(floor(code/256)/255,(code-floor(code/256)*256)/255,0,1);
+#endif
+#if SHO_CLIP
+ if(screen.x<u[15].x||screen.y<u[15].y||screen.x>u[15].z+1||screen.y>u[15].w+1)discard;
+#endif
+#if SHO_COVERAGE
+ /* Color channels are all write-masked. Preserve only fragment coverage.
+  * Test the same alpha expression/rounding, before any RGB-only effects. */
+ float a=color.a;
+#if SHO_ALPHA && SHO_USE_TEXTURE && SHO_USE_TCC
+#if SHO_USE_FUNCTION != 1
+#if SHO_AFFINE_UV
+ float2 uv=uvfog.xy;
+#else
+ float2 uv=uvfog.xy/max(abs(uvfog.z),0.000001)*u[14].xy;
+ uv*=u[17].xy;
+#endif
+ if(SHO_USE_WRAP_S)uv.x=frac(uv.x);
+ if(SHO_USE_WRAP_T)uv.y=frac(uv.y);
+#if !SHO_NO_FLIP
+ if(u[17].z>0.5)uv.y=1-uv.y;
+#endif
+ float ta=tex2D(tex,uv).a;
+#if SHO_USE_FUNCTION == 3
+ a=ta;
+#else
+ a*=ta;
+#endif
+#endif
+#endif
+ testAlpha(a,u[3]);
+ return float4(0,0,0,u[18].x); /* Preserve the host's uniform-array ABI. */
+#elif SHO_SHORT_ADDITIVE
+ /* Proven immutable UNORM material, RGB in [0,1], alpha one and ONE+ONE blend.
+  * No alpha discard or FIXA arithmetic, no precision change or removed particles.
+  * Keep the existing uniform-array ABI/reflection through the alpha output;
+  * its channel is write-masked by the host eligibility guard. */
+ float2 uv=uvfog.xy;
+ if(SHO_USE_WRAP_S)uv.x=frac(uv.x);
+ if(SHO_USE_WRAP_T)uv.y=frac(uv.y);
+ return float4(color.rgb*tex2D(tex,uv).rgb,u[18].x);
+#else
+#if SHO_PROBE == 3
+ /* Diagnostic lower-cost fragment: clip retained, alpha/material/light omitted.
+  * Keep the last uniform row used by the host ABI live in reflection. */
+ #if SHO_FAST
+ return float4(saturate(u[18].rgb*0.25),1);
+ #else
+ return float4(saturate(u[17].xyz*0.25),1);
+ #endif
+#else
+ if(SHO_USE_PASS) {
+  float d=floor(screen.z*SHO_DEPTH_SCALE+0.5);
+  #if SHO_R16_SHADOW
+  float hi=floor(d/256);
+  return float4((d-hi*256)/255,hi/255,0,1);
+#else
+  return float4(floor(d/256)/255,(d-floor(d/256)*256)/255,0,1);
+#endif
+ }
+ float4 c=color;
+#if !SHO_FAST || SHO_TEX != 5
+#if SHO_PROBE == 1
+ float4 t=float4(1,1,1,1); /* Removes both sampling and its UV arithmetic. */
+#else
+#if SHO_AFFINE_UV
+ float2 uv=uvfog.xy;
+#else
+ float2 uv=uvfog.xy/max(abs(uvfog.z),0.000001)*u[14].xy;
+ uv*=u[17].xy;
+#endif
+ if(SHO_USE_WRAP_S)uv.x=frac(uv.x);
+ if(SHO_USE_WRAP_T)uv.y=frac(uv.y);
+#if !SHO_NO_FLIP
+ if(u[17].z>0.5)uv.y=1-uv.y;
+#endif
+ float4 t=tex2D(tex,uv);
+#endif
+ float ta=SHO_USE_TCC?t.a:1;
+ #if SHO_HALF_RGB && SHO_FAST
+  half3 cr=half3(c.rgb),tr=half3(t.rgb);
+  #if SHO_TEX == 0
+   c=float4(cr*tr,c.a*ta);
+  #elif SHO_TEX == 1
+   c=float4(SHO_USE_TCC?lerp(cr,tr,half(t.a)):tr,c.a);
+  #elif SHO_TEX == 2
+   c=float4(lerp(cr,half3(u[1].rgb),tr),c.a*ta);
+  #elif SHO_TEX == 3
+   c=float4(tr,SHO_USE_TCC?t.a:c.a);
+  #else
+   c=float4(saturate(cr+tr),c.a*ta);
+  #endif
+  if(SHO_USE_DOUBLE)c.rgb=saturate(half3(c.rgb)*half(2));
+ #else
+ #if SHO_FAST
+  #if SHO_TEX == 0
+   c=float4(c.rgb*t.rgb,c.a*ta);
+  #elif SHO_TEX == 1
+   c=float4(SHO_USE_TCC?lerp(c.rgb,t.rgb,t.a):t.rgb,c.a);
+  #elif SHO_TEX == 2
+   c=float4(lerp(c.rgb,u[1].rgb,t.rgb),c.a*ta);
+  #elif SHO_TEX == 3
+   c=float4(t.rgb,SHO_USE_TCC?t.a:c.a);
+  #else
+   c=float4(saturate(c.rgb+t.rgb),c.a*ta);
+  #endif
+  if(SHO_USE_DOUBLE)c.rgb=saturate(c.rgb*2);
+ #else
+ if(SHO_USE_TEXTURE) {
+  if(SHO_USE_FUNCTION<0.5)c=float4(c.rgb*t.rgb,c.a*ta);
+  else if(SHO_USE_FUNCTION<1.5)c=float4(SHO_USE_TCC?lerp(c.rgb,t.rgb,t.a):t.rgb,c.a);
+  else if(SHO_USE_FUNCTION<2.5)c=float4(lerp(c.rgb,u[1].rgb,t.rgb),c.a*ta);
+  else if(SHO_USE_FUNCTION<3.5)c=float4(t.rgb,SHO_USE_TCC?t.a:c.a);
+  else c=float4(saturate(c.rgb+t.rgb),c.a*ta);
+  if(SHO_USE_DOUBLE)c.rgb=saturate(c.rgb*2);
+ }
+ #endif
+ #endif
+#endif
+#if SHO_EARLY_ALPHA
+ /* Light/fog/FIXA affect RGB only. Preserve full-precision alpha and all tests. */
+ testAlpha(c.a,u[3]);
+#endif
+#if SHO_HALF_RGB
+ /* Only bounded material RGB is narrowed. UV, depth, shadow comparisons,
+  * homogeneous transforms, cone and fog factors remain float32. */
+ half3 materialRgb=half3(c.rgb);
+ c.rgb=materialRgb;
+#endif
+#if SHO_PROBE != 2
+#if SHO_LIGHT
+ if(SHO_USE_LIGHT) {
+#if !SHO_ZERO_BEAM
+#if SHO_VERTEX_LIGHT
+  float4 h=lightH*invScreenW;
+#else
+  float4 h=float4(dot(u[6],screen),dot(u[7],screen),dot(u[8],screen),dot(u[9],screen));
+#endif
+#endif
+  float beam=0;
+#if !SHO_ZERO_BEAM
+  #if SHO_BEAM_REJECT
+  /* Reject only well outside homogeneous necessary conditions. No division,
+   * length or shadow fetch there; inside retain the original math/order. */
+  float margin=(1+max(max(abs(h.x),abs(h.y)),max(abs(h.z),abs(h.w))))*0.0002;
+  bool mayHit=abs(h.x)<=h.w+margin&&abs(h.y)<=h.w+margin&&abs(h.z)<=h.w+margin;
+#else
+  bool mayHit=true;
+#endif
+  if(h.w>0.000001&&mayHit) {
+   float3 p=h.xyz/h.w;
+#if SHO_LIGHT_TABLE
+   float radiusSquared=dot(p.xy,p.xy);
+   if(p.z>=-1&&p.z<=1&&radiusSquared<1) {
+    float2 lutUV=float2(radiusSquared,h.w*u[19].x)*u[19].y+u[19].z;
+    float2 encoded=tex2D(lightTable,lutUV).rg;
+    float falloff=dot(encoded,float2(65280,255))/65535;
+#else
+   float cone=1-smoothstep(0.40,1,length(p.xy));
+   if(p.z>=-1&&p.z<=1&&cone>0) {
+#endif
+    float z=(p.z*u[4].w+u[5].x)/65535;
+    float2 suv=p.xy*0.5+0.5;suv.y=1-suv.y;
+    float visibility=1;
+    if(SHO_USE_SHADOWS) {
+     float2 d=float2(0.5/256,0.5/256);
+#if SHO_PCF_UNITS
+     /* One bias/threshold expression instead of per-tap normalization/subtract.
+      * Keep point sampling, all tap coordinates, four taps and 0.25 average. */
+#if SHO_R16_SHADOW
+     z=z+0.0035;
+#else
+     z=(z+0.0035)*65535;
+#endif
+#endif
+     visibility=(compareShadow(shadow,suv+d,z)+compareShadow(shadow,suv-d,z)+compareShadow(shadow,suv+float2(d.x,-d.y),z)+compareShadow(shadow,suv+float2(-d.x,d.y),z))*0.25;
+    }
+#if SHO_LIGHT_TABLE
+    beam=falloff*visibility;
+#else
+    beam=cone*visibility/(1+0.025*h.w*h.w);
+#endif
+   }
+  }
+#endif
+  SHO_RGB albedo=SHO_RGB(c.rgb);
+  if(SHO_USE_BASE)c.rgb*=saturate(color.rgb);
+#if SHO_HALF_RGB
+  half3 result=half3(c.rgb)+albedo*half3(0.90,0.88,0.80)*half(beam*u[4].x);
+  c.rgb=saturate(result);
+#else
+#if SHO_LIGHT_SCALED
+  c.rgb=saturate(c.rgb+albedo*u[19].rgb*beam);
+#else
+  c.rgb=saturate(c.rgb+albedo*float3(0.90,0.88,0.80)*beam*u[4].x);
+#endif
+#endif
+  if(SHO_USE_EYE_FOG) {
+#if SHO_VERTEX_LIGHT
+   float ez=eyeZW.x,ew=eyeZW.y;
+#else
+   float ez=dot(u[12],screen),ew=dot(u[13],screen);
+#endif
+   float fogFactor=saturate((u[5].y+ez/ew)*u[5].z);
+#if SHO_HALF_RGB
+   c.rgb=lerp(half3(u[2].rgb),half3(c.rgb),half(fogFactor));
+#else
+   c.rgb=lerp(u[2].rgb,c.rgb,fogFactor);
+#endif
+  } else if(SHO_USE_LEGACY_FOG){
+#if SHO_HALF_RGB
+   c.rgb=lerp(half3(u[2].rgb),half3(c.rgb),half(saturate(uvfog.w)));
+#else
+   c.rgb=lerp(u[2].rgb,c.rgb,saturate(uvfog.w));
+#endif
+  }
+ } else
+#endif
+ if(SHO_USE_LEGACY_FOG){
+#if SHO_HALF_RGB
+  c.rgb=lerp(half3(u[2].rgb),half3(c.rgb),half(saturate(uvfog.w)));
+#else
+  c.rgb=lerp(u[2].rgb,c.rgb,saturate(uvfog.w));
+#endif
+ }
+#endif
+#if SHO_ALPHA && !SHO_EARLY_ALPHA
+#if SHO_FAST
+ /* GREATER 0, mask 255. Keep original float rounding expression, remove
+  * integer conversions, bit masks and uniform predicate dispatch. */
+ if(saturate(c.a)*255+0.5<1)discard;
+#elif SHO_STATIC_GREATER
+ if(saturate(c.a)*255+0.5<u[3].y+1)discard;
+#else
+ int a=(int)floor(saturate(c.a)*255+0.5)&(int)u[3].z;
+ int ref=(int)u[3].y&(int)u[3].z;
+ int f=(int)u[3].x;
+ if(f==0||(f==2&&a!=ref)||(f==3&&a==ref)||(f==4&&a>=ref)||(f==5&&a>ref)||(f==6&&a<=ref)||(f==7&&a<ref))discard;
+#endif
+#endif
+#if SHO_FAST
+ /* PSP FIXA applies after alpha testing and affects source RGB only. */
+#if SHO_FIXED_ALPHA
+ /* Alpha writes are masked; original alpha test has already completed.
+  * Leave source RGB intact for the hardware destination color factor. */
+ c.a=u[18].x;
+#else
+#if SHO_HALF_RGB
+ c.rgb=saturate(half3(c.rgb))*half3(u[18].rgb);
+#else
+ c.rgb=saturate(c.rgb)*u[18].rgb;
+#endif
+#endif
+#endif
+ return saturate(c);
+#endif
+#endif
+}
+#endif /* dedicated two-component R16 producer / normal material */

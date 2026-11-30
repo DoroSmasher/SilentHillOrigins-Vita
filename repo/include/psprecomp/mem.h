@@ -1,0 +1,193 @@
+/* psprecomp — PSP memory map.
+ *
+ * The Allegrex has no TLB. Addresses are decoded by their top bits into a
+ * handful of fixed regions, which makes the recompiled memory path cheap:
+ * mask off the segment bits, index a flat host allocation.
+ *
+ *   0x00010000-0x00013FFF   scratchpad  (16 KB, fast on-chip)
+ *   0x04000000-0x041FFFFF   VRAM        (2 MB)
+ *   0x08000000-0x09FFFFFF   main RAM    (32 MB on PSP-2000+, 24 MB usable
+ *                                        on PSP-1000 where it ends at 0x09FFFFFF
+ *                                        but only 0x087FFFFF is user memory)
+ *
+ * Each region is mirrored at three segment bases, which differ only in cache
+ * behaviour — irrelevant to us, so we fold them together:
+ *   0x0.......  kernel, cached
+ *   0x4.......  uncached mirror
+ *   0x8.......  kernel-only, cached
+ * We mask with PSP_ADDR_MASK to collapse all three onto one backing store.
+ */
+#ifndef PSPRECOMP_MEM_H
+#define PSPRECOMP_MEM_H
+
+#include <stdint.h>
+#include <stdio.h>      /* psp_mem_dump_bad reports to a caller's stream */
+#include <string.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define PSP_ADDR_MASK       0x3FFFFFFFu  /* collapse the cache-mirror segments */
+
+#define PSP_SCRATCH_BASE    0x00010000u
+#define PSP_SCRATCH_SIZE    0x00004000u  /* 16 KB */
+#define PSP_VRAM_BASE       0x04000000u
+#define PSP_VRAM_SIZE       0x00200000u  /* 2 MB */
+#define PSP_RAM_BASE        0x08000000u
+#define PSP_RAM_SIZE        0x02000000u  /* 32 MB */
+
+typedef struct {
+    uint8_t *ram;        /* PSP_RAM_SIZE bytes */
+    uint8_t *vram;       /* PSP_VRAM_SIZE bytes */
+    uint8_t *scratch;    /* PSP_SCRATCH_SIZE bytes */
+} psp_memory;
+
+extern psp_memory psp_mem;
+
+int  psp_mem_init(void);
+void psp_mem_free(void);
+
+/* Map the loaded module's image.
+ *
+ * A relocatable PRX links at address 0, and the recompiled C has those
+ * addresses baked in as literals — `lui $v1, 0x9` becomes `0x00090000`. So the
+ * module's own code and data live *outside* the console's RAM window
+ * (0x08000000+) and need their own mapping at wherever the module was linked.
+ * A statically linked module already sits inside RAM and needs none of this.
+ *
+ * Call once, before loading segments. Returns 0 on success. */
+int psp_mem_map_module(uint32_t base, uint32_t size);
+
+/* Where that mapping currently is, for callers that snapshot guest memory.
+ * Reports 0 size when the module lives inside the RAM window and needs no
+ * mapping of its own. */
+void psp_mem_module_region(uint32_t *base, uint32_t *size);
+
+/* Resolve a guest address to a host pointer, or NULL if unmapped.
+ * `size` is the access width; a read straddling the end of a region is
+ * rejected rather than silently truncated. */
+void *psp_mem_ptr(uint32_t addr, uint32_t size);
+/* Read-only span: a caller must never store through this pointer. Enables
+ * overlap with a host renderer whose input memory is leased until a barrier. */
+const void *psp_mem_read_ptr(uint32_t addr, uint32_t size);
+/* Serialized producer access barrier, before stores/raw borrows and VRAM
+ * reads. Host-owned accesses may bypass it in the callback. Install at boot;
+ * enable/disable only at drained GE boundaries. NULL restores legacy mode. */
+void psp_mem_set_access_barrier(void (*barrier)(uint32_t,uint32_t,int));
+void psp_mem_access_barrier_enable(int enabled);
+/* Diagnostic observer intent: 0 raw pointer, 1 explicit read, 2 write. */
+void psp_mem_profile_accesses(int enabled);
+int psp_mem_access_kind(void);
+/* Bytes remaining in the backing region containing addr, or zero if unmapped.
+ * Metadata only: no memory read, access observer, or bad-access notification.
+ * Host bulk uploads may use this to exclude unbacked padding. */
+uint32_t psp_mem_mapped_span(uint32_t addr);
+
+/* Guest-memory write generations, for caches whose contents depend on bytes
+ * behind psp_mem_ptr(). Every psp_write* and psp_mem_write_block call marks its
+ * destination automatically. A caller that writes through a raw pointer from
+ * psp_mem_ptr() must call psp_mem_mark_write() after the write.
+ *
+ * The global serial changes after every tracked write. A range generation is
+ * the newest write touching any 256-byte granule in that range; it may change
+ * for a nearby write in the same granule, which causes a harmless conservative
+ * cache miss rather than stale data. A range that crosses a region's end or
+ * runs into the module image is split by backing, as psp_mem_ptr maps it, and
+ * its unmapped parts are skipped; a wholly unmapped range returns zero and
+ * marking one does nothing. */
+uint64_t psp_mem_write_serial(void);
+uint64_t psp_mem_range_generation(uint32_t addr, uint32_t size);
+/* Fable N4: psp_mem_range_generation's result, and in spans[0..*count) up to
+ * `max` [begin, end) byte offsets from addr that together cover every granule
+ * of the range stamped after `since` (none: *count is 0). Spans are in
+ * address order; when more are needed the last one grows over the gaps. A
+ * range split by backing reports itself whole when it is newer. A cache that
+ * verified its copy at generation `since` need compare only these bytes. */
+uint64_t psp_mem_range_generation_since(uint32_t addr, uint32_t size, uint64_t since,
+                                        uint32_t (*spans)[2], unsigned max, unsigned *count);
+void     psp_mem_mark_write(uint32_t addr, uint32_t size);
+
+/* Optional serialized write observer for GPU/guest framebuffer coherence.
+ * Receives normalized addresses after a tracked write. Must not write memory
+ * or call a GPU API. Passing NULL removes it; reset/free also remove it. */
+void psp_mem_set_write_observer(void (*observer)(uint32_t addr, uint32_t size));
+/* Narrow the write observer to writes overlapping [lo, hi): a backend that
+ * only cares about its render targets need not be called for every store the
+ * recompiled code makes. Setting an observer resets the range to everything. */
+void psp_mem_set_write_observer_range(uint32_t lo, uint32_t hi);
+
+/* Optional VRAM access observer, called before a pointer into VRAM is handed
+ * out -- to a guest load or store, a block copy, an instrument, the texture
+ * decoder, anything -- while the address range it is told about overlaps
+ * [lo, hi). A GPU backend that has left pixels in flight uses it to land them
+ * in guest memory before the guest can see or overwrite the bytes; unlike the
+ * write observer it may write memory and call the GPU. The range is the
+ * only cost on the common path: nothing is called for an access outside it.
+ * The observer's own accesses through psp_mem_ptr re-enter it, so it must
+ * retire what it is about to land before writing. Passing NULL removes it;
+ * reset/free also remove it. */
+void psp_mem_set_vram_access_observer(void (*observer)(uint32_t addr, uint32_t size),
+                                      uint32_t lo, uint32_t hi);
+
+/* The PSP is little-endian and so is every host we target, so these are plain
+ * loads once the address is resolved. Unmapped accesses return 0 / are dropped
+ * and bump psp_mem_bad_access — a recompiled game that starts faulting here is
+ * telling you the analysis missed something, so it is counted, not ignored. */
+extern uint64_t psp_mem_bad_access;
+
+/* A census of the bad accesses, printed at the end of a run.
+ *
+ * The count alone stopped being an answer once a run could make more than a
+ * billion of them: they are all cascade from one wild pointer, and what
+ * identifies that pointer is the call site. `$ra` gives it without a TRACE
+ * build, because it is a register rather than an instrumented trace. `top`
+ * bounds the printed rows; <= 0 means 16. */
+void psp_mem_dump_bad(FILE *out, int top);
+
+/* Stop learning after `n` accesses. The counter keeps counting; only the
+ * tables stop, so the cost of the census is bounded on a run that faults in a
+ * tight loop. Reported when it bites, because a sample read as a census is
+ * how you get a confident wrong number. */
+void psp_mem_set_bad_sample(uint64_t n);
+
+/* Called at the *first* bad access, and again at the `nth`, with the faulting
+ * frame still live. The first is for capturing state the rest of the run
+ * destroys; the nth is where a host stops or traps.
+ *
+ * A hook rather than acting here: the policy belongs to the host, and this
+ * file is a leaf -- it includes mem.h, dispatch.h and cpu.h, and the runtime
+ * test links it with no scheduler behind it. Pass nth 0 and NULL to disarm. */
+void psp_mem_set_bad_hook(uint64_t nth,
+                          void (*fn)(uint64_t nth, uint32_t addr,
+                                     int write, int width));
+
+void psp_mem_watch_write(uint32_t addr);
+/* As above, but only report writes of this exact value. */
+void psp_mem_watch_write_value(uint32_t addr, uint32_t val);
+int psp_mem_watch_hits(void);
+/* Hold or release the watch's report budget. Armed by default; the sceCtrl HLE
+ * disarms it at init when PSPRECOMP_WATCHMEM_FROM names a poll and re-arms it
+ * there, so a word rewritten every frame from mission start does not spend all
+ * 32 reports before the write in question. */
+void psp_mem_watch_arm(int armed);
+
+uint8_t  psp_read8 (uint32_t addr);
+uint16_t psp_read16(uint32_t addr);
+uint32_t psp_read32(uint32_t addr);
+float    psp_read_f32(uint32_t addr);
+
+void psp_write8 (uint32_t addr, uint8_t  val);
+void psp_write16(uint32_t addr, uint16_t val);
+void psp_write32(uint32_t addr, uint32_t val);
+void psp_write_f32(uint32_t addr, float val);
+
+/* Bulk copy into guest memory — used by the loader to place PRX segments. */
+int psp_mem_write_block(uint32_t addr, const void *src, uint32_t len);
+int psp_mem_read_block(void *dst, uint32_t addr, uint32_t len);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* PSPRECOMP_MEM_H */

@@ -1,0 +1,1 @@
+void main(float2 point:POSITION,out float4 position:POSITION){position=float4(point,1,1);}
