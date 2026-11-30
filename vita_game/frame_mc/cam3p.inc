@@ -34,6 +34,12 @@
  *     bit 0x400 of the answer); the pad answers it with its +0x160 (0x88990fc.c:237-238, player_native.c
  *     sho_pad_on_message), where L (PSP 0x100) is bit 0x400 (0x889839c.c:40-41, player_native.c pressed[]).
  *     Uses frame_mc.c's G_PLAYER_STATE / H_CAM_QUERY / sho_msg_query, no new address.
+ *   crawl (crawlcam 2026-11-30): the player's current animation state name, read as 088A4F9C reads it:
+ *     graph = player +0x2B8, its definition *(graph +0x804) (+0 the state count, +8 the records of 0x98),
+ *     the current index *(graph +0x80C), the name at record +4 (player_mc2 pmc2_graph_state_name reads the
+ *     same). Crawling = the name begins with "Crawl" ignoring case, exactly the game's own test 08830C10
+ *     (0889BE28(name, "Crawl", 5)); Travis' graph has three such states, Crawl_Idle 194, Crawling 195,
+ *     Crawling_Back 200, entered only through EG_Shop's CFMAController "setIdleCrawl" (after IGC_Hole).
  * Guest fields written: none here; the camera frame matrix fmc_director_pose already writes.
  *
  * Inertia (draft 2026-11-30, cam_inertia; no new guest reads, all on values read above): the stick sets a
@@ -105,6 +111,8 @@ static struct {
     float yv, pv;          /* rad/s of the stick's yaw / pitch turn (eased toward the stick's target) */
     float piv[3], piv_v[3], piv_to[3];   /* the smoothed pivot, its velocity, the target it went to last frame */
     float dist_v;          /* units/s of the distance easing back out */
+    int crawl;             /* crawlcam: Travis crawled at the last pose (the game's camera was shown) */
+    unsigned crawls;       /* crawlcam: crawl spells seen (log) */
 } c3;
 
 /* player_mc2/pmc2_tick.c (08836B1C's port) asks this: 1 while our camera is the one shown */
@@ -267,6 +275,33 @@ static int cam3p_game_view(uint32_t d)
     }
     return 0;
 }
+/* crawlcam: Travis is in one of the game's crawl states (08830C10: the current state's name begins with
+ * "Crawl", ignoring case). The crawl is a scripted passage (EG_Shop: camCrawl, teleportCrawl, setIdleCrawl):
+ * the game's own camera is shown, as for the peephole / IGC / Fma / Tnf views. Returns the name's address
+ * (0 = none / not crawling) so the change can be logged. */
+static uint32_t cam3p_state_name(uint32_t player)
+{
+    const uint32_t g = player + 0x2B8u, def = r32(g + 0x804u);
+    if (!def) return 0u;
+    const uint32_t recs = r32(def + 8u), idx = r32(g + 0x80Cu);
+    if (!recs || idx >= r32(def)) return 0u;
+    return recs + idx * 0x98u + 4u;
+}
+static int cam3p_crawling(uint32_t name)
+{
+    static const char pre[5] = { 'C', 'R', 'A', 'W', 'L' };   /* compared with bit 0x20 cleared, as 0889BE28 */
+    if (!name) return 0;
+    for (unsigned k = 0; k < 5u; k++) if ((r8(name + k) & 0xDFu) != (uint8_t)pre[k]) return 0;
+    return 1;
+}
+static void cam3p_log_crawl(int crawl, uint32_t name)
+{
+    char nm[32]; unsigned k = 0;
+    if (name) for (; k + 1u < sizeof nm; k++) { const uint8_t ch = r8(name + k); if (!ch || ch < 0x20u || ch > 0x7Eu) break; nm[k] = (char)ch; }
+    nm[k] = 0;
+    if (crawl) c3.crawls++;
+    fprintf(stderr, "CAM3P crawl=%d state=%s spells=%u shown_before=%d\n", crawl, k ? nm : "-", c3.crawls, c3.shown);
+}
 static float cam3p_wrap(float a)   /* to -pi..pi (the shortest way around) */
 {
     if (!(fabsf(a) <= 1.0e4f)) return 0.0f;
@@ -354,7 +389,10 @@ static int cam3p_pose(uint32_t d, uint32_t upd, uint32_t head, uint32_t m[16])
     if (!cam3p_on()) { c3.shown = 0; c3.seeded = 0; c3f.ok = 0; return 0; }   /* Classic (it can change between two new games) */
     const uint32_t player = r32(upd + 0x14u);
     const uint32_t pm = player ? r32(player + 0x38u) : 0u;
-    if (head || !pm || cam3p_cutscene() || cam3p_game_view(d)) {   /* a scripted camera, a cutscene (or no player): the game's, and a re-seed after */
+    const uint32_t sname = pm ? cam3p_state_name(player) : 0u;
+    const int crawl = cam3p_crawling(sname);
+    if (crawl != c3.crawl) { cam3p_log_crawl(crawl, sname); c3.crawl = crawl; }   /* crawlcam: once per change */
+    if (head || !pm || crawl || cam3p_cutscene() || cam3p_game_view(d)) {   /* a scripted camera, a cutscene, a crawl (or no player): the game's, and a re-seed after */
         c3.shown = 0; c3.seeded = 0; c3f.ok = 0;
         return 0;
     }
