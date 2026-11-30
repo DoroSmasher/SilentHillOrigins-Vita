@@ -119,6 +119,7 @@ void vrw_fog_off(int off);
  * drawn: 0 ours, 1 the game's, 2 A/B in 300-frame phases (vrw_own.c) */
 int vrw_own_model(unsigned which, const uint8_t *file, uint32_t bytes);
 void vrw_own_mode(int mode);
+void vrw_own_other_mode(int mode);   /* cam11: 1 = the game's models for all but Travis and his weapons */
 /* PS2 pack (vrw_own.c, 2026-11-30): ps2pack.bin's index (its first bytes, as many as its header says; copied; 1 =
  * taken); the next model a draw asked for (its place in the file; -1 = none; once a frame, the game thread); that
  * model's bytes (copied; NULL = could not be read; 1 = ready) */

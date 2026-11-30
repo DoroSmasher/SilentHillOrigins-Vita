@@ -127,13 +127,13 @@ const char *origins_run_status(char *out,size_t n);
 static int smoke_skip_now(void){extern volatile int sho_debug_smoke_skip;return sho_debug_smoke_skip;}   /* vrw188o */
 static int pmc2_on_now(void){extern volatile int sho_pmc2_on __attribute__((weak));return &sho_pmc2_on&&sho_pmc2_on!=0;}   /* vrw188k */
 #ifdef SHO_BENCH
-enum {MAIN_RUN,MAIN_TELEPORT,MAIN_CHEATS,MAIN_ITEMS,MAIN_EXTRA,MAIN_FOG,MAIN_PFX,MAIN_TRAVIS,MAIN_FIGHT,MAIN_VQ,MAIN_SPLIT,MAIN_PMC2,MAIN_SMOKE,MAIN_MSAA,MAIN_COUNT};
+enum {MAIN_RUN,MAIN_TELEPORT,MAIN_CHEATS,MAIN_ITEMS,MAIN_EXTRA,MAIN_FOG,MAIN_PFX,MAIN_TRAVIS,MAIN_OTHER,MAIN_FIGHT,MAIN_VQ,MAIN_SPLIT,MAIN_PMC2,MAIN_SMOKE,MAIN_MSAA,MAIN_COUNT};
 static const char *const main_items[MAIN_COUNT]={
- "AUTO RUN ALL LOCATIONS","TELEPORT TO LOCATION","CHEATS","ITEMS AND WEAPONS","EXTRA ZONES, CUTSCENES, MONSTERS","FOG","POSTFX","TRAVIS","FIGHT TEST","DRIVER QUEUE","CORE SPLIT","PLAYER NATIVE","DEATH SMOKE","MSAA"};
+ "AUTO RUN ALL LOCATIONS","TELEPORT TO LOCATION","CHEATS","ITEMS AND WEAPONS","EXTRA ZONES, CUTSCENES, MONSTERS","FOG","POSTFX","TRAVIS","OTHER MODELS","FIGHT TEST","DRIVER QUEUE","CORE SPLIT","PLAYER NATIVE","DEATH SMOKE","MSAA"};
 #else
-enum {MAIN_RUN,MAIN_TELEPORT,MAIN_CHEATS,MAIN_ITEMS,MAIN_FOG,MAIN_PFX,MAIN_TRAVIS,MAIN_FIGHT,MAIN_VQ,MAIN_SPLIT,MAIN_PMC2,MAIN_SMOKE,MAIN_MSAA,MAIN_COUNT};
+enum {MAIN_RUN,MAIN_TELEPORT,MAIN_CHEATS,MAIN_ITEMS,MAIN_FOG,MAIN_PFX,MAIN_TRAVIS,MAIN_OTHER,MAIN_FIGHT,MAIN_VQ,MAIN_SPLIT,MAIN_PMC2,MAIN_SMOKE,MAIN_MSAA,MAIN_COUNT};
 static const char *const main_items[MAIN_COUNT]={
- "AUTO RUN ALL LOCATIONS","TELEPORT TO LOCATION","CHEATS","ITEMS AND WEAPONS","FOG","POSTFX","TRAVIS","FIGHT TEST","DRIVER QUEUE","CORE SPLIT","PLAYER NATIVE","DEATH SMOKE","MSAA"};
+ "AUTO RUN ALL LOCATIONS","TELEPORT TO LOCATION","CHEATS","ITEMS AND WEAPONS","FOG","POSTFX","TRAVIS","OTHER MODELS","FIGHT TEST","DRIVER QUEUE","CORE SPLIT","PLAYER NATIVE","DEATH SMOKE","MSAA"};
 #endif
 /* Release (SHO_RELEASE, the players' build): the menu keeps TELEPORT TO LOCATION, CHEATS and
  * ITEMS AND WEAPONS only; no auto run from the teleport list, no technical status line. */
@@ -203,6 +203,9 @@ volatile int sho_debug_vq_off = 1;   /* vrw171: the driver queue (vrw/vrw_mesh.c
 /* vrw105: TRAVIS on the main page: 0 the PS2 model (when ux0:data/sho_native/ps2/travis.bin is there), 1 the game's, 2 auto A/B */
 volatile int sho_debug_travis_mode;
 static const char *const travis_mode_names[3]={": PS2 MODEL",": PSP MODEL",": AUTO A/B, 10 S EACH"};
+/* cam11: OTHER MODELS: the pack's monsters, bosses and cutscene characters, PS2 or the game's */
+volatile int sho_debug_other_mode;
+static const char *const other_mode_names[2]={": PS2 MODELS",": PSP MODELS"};
 static const char *const pfx_mode_names[8]={": GRAIN 1 BYTE",": GRAIN 4 BYTES",": GRAIN 1 BYTE SWIZZLED",": GRAIN SHADER",": ALL OFF",": AUTO A/B, 5 MODES 10 S EACH",": FIGHT FILM OFF",": GRAIN OFF (ALL GRAIN)"};   /* vrw168: 6 the fight film only, 7 every grain */   /* vrw104: 1 byte the default */
 static const char *const fog_mode_names[10]={": ON",": ALL OFF",": DISTANCE OFF",": LAYER OFF",": COMPOSITE OFF",": LAMP PUFFS OFF",": AUTO A/B, 6 MODES 10 S EACH",": ON, NOT BY DEPTH",": BY DEPTH A/B 10 S EACH",": ON, LAYER A ON GAME THREAD"};   /* vrw169: 9 */   /* vrw110: 7, 8 */
 /* P21 (Claude): ITEMS AND WEAPONS. The game's own give routine 088946F4
@@ -233,6 +236,9 @@ static void give_item(int k){
  give_one(weapon_items[k][0],1);if(weapon_items[k][1])give_one(weapon_items[k][1],5);
 }
 /* The active zone's own name (zone manager +12 -> zone, +140 -> name), "" when none; REL ZONE uses it in every build. */
+static void extra_zone_now(char *out,size_t n);
+/* cam11: the zone's name for the free camera (frame_mc/cam3p.inc: Daddy's Room 500 is the game's view) */
+void sho_zone_name_now(char *out,size_t n){extra_zone_now(out,n);}
 static void extra_zone_now(char *out,size_t n){
  out[0]=0;const uint32_t m=psp_read32(0x089EF088u);if(!object(m,200))return;
  const uint32_t z=psp_read32(m+12);if(!object(z,160))return;
@@ -444,6 +450,7 @@ void game_debug_input(uint32_t buttons){
    if(main_selection==MAIN_PFX){sho_debug_pfx_mode=(sho_debug_pfx_mode+1)%8;return;}
    if(main_selection==MAIN_MSAA){vrw_debug_msaa_off=!vrw_debug_msaa_off;fprintf(stderr,"DEBUG menu MSAA %s\n",vrw_debug_msaa_off?"off":"4x");return;}   /* for the video */
    if(main_selection==MAIN_TRAVIS){sho_debug_travis_mode=(sho_debug_travis_mode+1)%3;return;}
+   if(main_selection==MAIN_OTHER){sho_debug_other_mode=!sho_debug_other_mode;fprintf(stderr,"DEBUG menu OTHER MODELS %s\n",sho_debug_other_mode?"psp":"ps2");return;}
    if(main_selection==MAIN_FIGHT){sho_debug_fight_mode=(sho_debug_fight_mode+1)%FIGHT_MODES;return;}
    if(main_selection==MAIN_SPLIT){extern volatile int sho_split_on;sho_split_on=!sho_split_on;return;}
    if(main_selection==MAIN_SMOKE){extern volatile int sho_debug_smoke_skip;sho_debug_smoke_skip=!sho_debug_smoke_skip;return;}   /* vrw189: 0 quarter size (the renderer's), 1 skipped */
@@ -592,7 +599,7 @@ void game_debug_draw(void){
   line(26,78,"DPAD SELECT   CROSS OPEN");if(!DEBUG_RELEASE)line(26,126,info);
   for(int i=0,shown=0;i<MAIN_COUNT;i++){
    if(!main_shown(i))continue;
-   char text[96];snprintf(text,sizeof text,"%s%s",main_items[i],i==MAIN_RUN&&origins_run_active()?"   (RUNNING)":i==MAIN_FOG?fog_mode_names[sho_debug_fog_mode%10]:i==MAIN_PFX?pfx_mode_names[sho_debug_pfx_mode%8]:i==MAIN_TRAVIS?travis_mode_names[sho_debug_travis_mode%3]:i==MAIN_FIGHT?fight_mode_names[sho_debug_fight_mode%FIGHT_MODES]:i==MAIN_VQ?(sho_debug_vq_off?": OFF (ALL ON THE GAME THREAD)":": ON (CPU1+2)"):i==MAIN_SPLIT?(split_on_now()?": ON (SCENE ON CPU1)":": OFF (ALL ON CPU0)"):i==MAIN_PMC2?(pmc2_on_now()?": ON (NATIVE)":": OFF (GAME CODE)"):i==MAIN_MSAA?(vrw_debug_msaa_off?": OFF":": 4X"):i==MAIN_SMOKE?(smoke_skip_now()?": SKIPPED":": QUARTER SIZE (NEW)"):"");
+   char text[96];snprintf(text,sizeof text,"%s%s",main_items[i],i==MAIN_RUN&&origins_run_active()?"   (RUNNING)":i==MAIN_FOG?fog_mode_names[sho_debug_fog_mode%10]:i==MAIN_PFX?pfx_mode_names[sho_debug_pfx_mode%8]:i==MAIN_TRAVIS?travis_mode_names[sho_debug_travis_mode%3]:i==MAIN_OTHER?other_mode_names[sho_debug_other_mode&1]:i==MAIN_FIGHT?fight_mode_names[sho_debug_fight_mode%FIGHT_MODES]:i==MAIN_VQ?(sho_debug_vq_off?": OFF (ALL ON THE GAME THREAD)":": ON (CPU1+2)"):i==MAIN_SPLIT?(split_on_now()?": ON (SCENE ON CPU1)":": OFF (ALL ON CPU0)"):i==MAIN_PMC2?(pmc2_on_now()?": ON (NATIVE)":": OFF (GAME CODE)"):i==MAIN_MSAA?(vrw_debug_msaa_off?": OFF":": 4X"):i==MAIN_SMOKE?(smoke_skip_now()?": SKIPPED":": QUARTER SIZE (NEW)"):"");
    row(shown++,i==main_selection,text);
   }
  }else if(page==PAGE_RUN){

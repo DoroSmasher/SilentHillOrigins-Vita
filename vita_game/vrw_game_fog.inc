@@ -254,6 +254,7 @@ static void fog_buffer(uint32_t fbp, int on_screen){
     vrw_fog_off(FOG_DIST_OFF(mode));
     fogn_slices_want = fog_by_depth();   /* vrw110 */
     own_load_once(); vrw_own_mode(sho_debug_travis_mode % 3);   /* vrw105 */
+    { extern volatile int sho_debug_other_mode; vrw_own_other_mode(sho_debug_other_mode & 1); }   /* cam11: OTHER MODELS */
     fog_ab_note(mode);
     pfx_ab_note();   /* vrw99 */
     /* vrw94 (diagnostic A/B): no depth pass in even 300-frame phases (the fog as vrw89d, colour fixed);

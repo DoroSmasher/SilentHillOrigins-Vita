@@ -302,6 +302,17 @@ static void cam3p_log_crawl(int crawl, uint32_t name)
     if (crawl) c3.crawls++;
     fprintf(stderr, "CAM3P crawl=%d state=%s spells=%u shown_before=%d\n", crawl, k ? nm : "-", c3.crawls, c3.shown);
 }
+/* cam11: Daddy's Room 500 is too small for the orbit (the camera ends up inside Travis): the game's
+ * view there, as for the crawl. The zone's name comes from debug.c (the one REL ZONE logs), no new read here. */
+extern void sho_zone_name_now(char *out, size_t n);
+static int cam3p_small_room(void)
+{
+    static int was = -1; char z[48];
+    sho_zone_name_now(z, sizeof z);
+    const int small = !strcmp(z, "MO_1_Room500_D");
+    if (small != was) { if (was >= 0 || small) fprintf(stderr, "CAM3P small_room=%d zone=%s\n", small, z[0] ? z : "-"); was = small; }
+    return small;
+}
 static float cam3p_wrap(float a)   /* to -pi..pi (the shortest way around) */
 {
     if (!(fabsf(a) <= 1.0e4f)) return 0.0f;
@@ -392,7 +403,7 @@ static int cam3p_pose(uint32_t d, uint32_t upd, uint32_t head, uint32_t m[16])
     const uint32_t sname = pm ? cam3p_state_name(player) : 0u;
     const int crawl = cam3p_crawling(sname);
     if (crawl != c3.crawl) { cam3p_log_crawl(crawl, sname); c3.crawl = crawl; }   /* crawlcam: once per change */
-    if (head || !pm || crawl || cam3p_cutscene() || cam3p_game_view(d)) {   /* a scripted camera, a cutscene, a crawl (or no player): the game's, and a re-seed after */
+    if (head || !pm || crawl || cam3p_small_room() || cam3p_cutscene() || cam3p_game_view(d)) {   /* a scripted camera, a cutscene, a crawl (or no player): the game's, and a re-seed after */
         c3.shown = 0; c3.seeded = 0; c3f.ok = 0;
         return 0;
     }

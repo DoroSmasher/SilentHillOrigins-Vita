@@ -100,6 +100,7 @@ static struct { vrwb_mem mem; uint64_t at; } RET[OWN_RETIRE]; static unsigned nr
 static struct { vrw_id key; uint64_t frame; } REP[OWN_REPLACED]; static unsigned rep_cur;   /* meshes drawn as ours: their later material passes draw nothing */
 static uint8_t bloom[OWN_BLOOM_BITS / 8u];   /* rasters a model names (a rigid mesh's quick test, no lock) */
 static int own_mode;   /* 0 our models, 1 the game's, 2 A/B */
+static int own_other_mode;   /* cam11 (debug OTHER MODELS): 1 = the game's own model for every pack model but Travis and his weapons */
 static struct { uint64_t index, loaded, refused, evicted, retired, meshes, drawn, skipped, game_phase, wrong_skeleton, pieces, piece_full, no_texture, shared_names,
                 unknown_model, shared_hidden, shared_drawn, shared_unknown, waiting, no_slot, part_hidden, part_shown, rigid, rigid_mesh_matrix, material_pass, ambiguous,
                 anim_known, anim_no_fingers, anim_unknown, anim_none, anim_cutscene, upper, blends, weights_in, morphed, face_moving; uint32_t unk_frames; float unk_dur; } C;
@@ -179,6 +180,10 @@ int vrw_own_rigid_maybe(vrw_id r){
 }
 
 void vrw_own_mode(int mode){ VQ_SYNC(); own_mode = mode; }
+void vrw_own_other_mode(int mode){ VQ_SYNC(); own_other_mode = mode; }
+/* cam11: a pack model that is not Travis's group: not the player's, not rigid, more than 9 bones (the weapons are rigid
+ * or have 6-9 bones; monsters, bosses and cutscene characters 27 or more) */
+static int own_is_other(int mi){ return mi >= 0 && !(IX.m[mi].flags & (MF_PLAYER | MF_RIGID)) && IX.m[mi].bones > 9u; }
 
 /* ---------------- matrices ---------------- */
 /* affine matrices as 4 rows of 3 (right, up, at, pos), row vectors: out = a x b */
@@ -599,7 +604,8 @@ int vrw_own_mesh(const vrw_mesh *m, const float *world, unsigned kind){ VQ_SYNC(
     int part = 0;
     const int mi = pick(kind - 1u, rigid_mesh, rigid_mesh ? 0u : pal_n, &part);
     if (mi == -1 && !part) { C.unknown_model++; return -1; }
-    const unsigned phase = own_mode == 1 ? 1u : own_mode == 2 ? (unsigned)(vrw_frames_shown() / OWN_AB_FRAMES & 1u) : 0u;
+    unsigned phase = own_mode == 1 ? 1u : own_mode == 2 ? (unsigned)(vrw_frames_shown() / OWN_AB_FRAMES & 1u) : 0u;
+    if (!phase && own_other_mode && own_is_other(mi)) phase = 1u;   /* cam11: OTHER MODELS: PSP */
     frame_time(phase);
     if (phase) { C.game_phase++; return -1; }
     const int tl_ = vrw_lock_take(&own_lock);
