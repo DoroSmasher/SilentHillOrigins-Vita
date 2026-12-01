@@ -1,8 +1,9 @@
 # Silent Hill Origins for PS Vita
 
 A native PS Vita port of *Silent Hill Origins* (PSP). The game's program is statically recompiled from MIPS to C and
-built as a Vita application. Rendering, physics, animation, sound, movies and the camera run as native Vita code: the
-game draws straight to the Vita GPU through our own RenderWare driver, at 960×544 with 4× MSAA, at up to 60 FPS.
+built as a Vita application. The graphics are native: the game draws straight to the Vita GPU through our own
+RenderWare driver, at 960×544 with 4× MSAA, at up to 60 FPS. Movies, music and movie sound are decoded by the Vita
+itself. The game logic still runs as the game's own code, translated to C.
 
 You need your own copy of the game: the USA PSP release (**ULUS10285**) as a `.iso` image. This repository holds only
 our code. Everything that comes from the game is read from your image.
@@ -110,10 +111,13 @@ calls are dispatched by NID to C handlers (I/O, threads, display, audio, save da
 
 ### Native code on top
 
-The recompiled program is the base, and whole subsystems are replaced with native Vita code that reads the game's
-objects and does the work in Vita terms: the graphics driver, physics, skinning and animation, the sound engine,
-movies, the player and the camera. Each replacement is checked against the original's behaviour on the device and
-switched in piece by piece.
+The recompiled program is the base. Replaced with Vita code are the graphics driver (VRW, below; it also skins the
+characters on the GPU), movie decoding on the Vita's H.264 hardware, music and movie sound decoding, and the free
+camera. Each replacement is checked against the original's behaviour on the device and switched in piece by piece.
+
+The rest of the game (its logic, physics, animation, the player) is still the game's own code: recompiled, or
+rewritten in C that works directly on the game's data in its memory. Such C rewrites are faster, but they are the
+game's code in another language, not native Vita subsystems.
 
 ### VRW: a Vita RenderWare driver
 
