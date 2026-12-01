@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): `0.x` while the port is in development.
 
+## [Unreleased]
+
+### Fixed
+- Free camera: part of a room was drawn black from some angles (the Sanitarium mezzanine). The game hides the
+  parts of a level its own fixed cameras can't see; with the free camera everything in view is drawn.
+
 ## [0.2.0] - 2026-12-01 (Beta 2)
 
 ### Added

@@ -56,6 +56,7 @@
 #define SW_ARENA_EXT     0x08D8D470u   /* engine offset of the resource arena: +0x24 the "touched" list anchor */
 #define SW_LIGHT_EXT     0x08D856B0u   /* light plugin offset: exponent, k0, k1, k2 */
 #define SW_FN_PVS        0x0894EAF0u
+extern int sho_cam3p_free(void) __attribute__((weak));   /* pvs73: frame_mc/cam3p.inc, 1 while the free camera is shown */
 #define SW_FN_DEFAULT    0x089625BCu
 #define SW_FN_NODE       0x0896F36Cu
 #define SW_FN_LIGHTS     0x0896F254u
@@ -415,7 +416,10 @@ int sw_snapshot_pass(sp_frame *f, sp_pass *p, uint32_t world, uint32_t site, int
         const uint32_t pw = g32(SW_PVS_WORLD), pd = pw + g32(SW_PVS_WORLD_EXT);
         if (pw != cur) return sw_fail(SWF_PVS_WORLD);
         if (g32(pd + 0x28u) != SW_FN_DEFAULT) return sw_fail(SWF_CALLBACK);
-        pvs_on = g32(pd + 0x14u) != 0u;
+        /* pvs73: RpPVS is the visibility the game's own cameras were placed for; our free camera looks
+         * where they never did (073 SA_2_Mezzanine: 3309-4022 of ~4800 sectors hidden per 600 frames, a black room
+         * part). While the free camera is shown every sector in the frustum is drawn; with Classic the game's PVS. */
+        pvs_on = g32(pd + 0x14u) != 0u && !(sho_cam3p_free && sho_cam3p_free());
         if (pvs_on) {   /* 0894EF40: the map of the view sector 0894EEC8 chose at the camera's begin (world.md W15) */
             const uint32_t view = g32(SW_PVS_VIEW);
             map = view ? g32(view + 0x0Cu) : 0u; sector_ext = g32(SW_PVS_SECTOR_EXT);
