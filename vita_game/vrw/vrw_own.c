@@ -39,7 +39,7 @@
 #define OWN_TEXTURES 64u
 #define OWN_PIECES 128u
 #define OWN_BONES 64u
-#define OWN_EXTRA 16u
+#define OWN_EXTRA 32u                 /* ps2igc: the cutscene characters (Lisa +25, Dahlia +22, Alessa +21) */
 #define OWN_ANIMS 256u
 #define OWN_AB_FRAMES 300u
 #define OWN_MORPHS 16u
@@ -55,7 +55,9 @@
 enum { MF_RIGID = 1u, MF_PLAYER = 2u };   /* model flags (pack.py): rigid; the player's (casts no flashlight shadow, vrw128) */
 
 typedef struct { uint32_t tex, first_vertex, nverts, first_index, nidx, nb; uint16_t bone[8]; uint8_t ws; } own_piece;   /* vrw193: ws the weight slots its vertices use (1..8) */
-typedef struct { uint32_t frames; float game_dur, dur; int32_t ps2; uint32_t layer; uint32_t nkeys[OWN_EXTRA]; const float *keys[OWN_EXTRA]; } own_anim;   /* key: t, q w x y z, p x y z; layer 0 body, 1 upper body, 2 cutscene */
+typedef struct { uint32_t frames; float game_dur, dur; int32_t ps2; uint32_t layer; uint32_t nkeys[OWN_EXTRA]; const float *keys[OWN_EXTRA];
+                 uint32_t nw, wn[OWN_MORPHS]; const float *wk[OWN_MORPHS]; } own_anim;   /* key: t, q w x y z, p x y z; layer 0 body, 1 upper body,
+                 2 cutscene. ps2igc (version 7): nw face weight tracks, track k drives the model's morph target k; key: t, w */
 
 /* the pack's index (the game thread writes it once, before any texture names it; read only after) */
 static struct {
@@ -86,6 +88,7 @@ typedef struct {
     /* vrw109: the face's morph targets; entry: u32 vertex, f32 dpos[3], dnormal[3] */
     uint32_t m0, mn, nmorph; int32_t mslot[OWN_MORPHS]; uint32_t mcount[OWN_MORPHS]; const uint8_t *ment[OWN_MORPHS];
     float weight[OWN_WEIGHTS]; uint32_t nweight;
+    float aw[OWN_MORPHS]; uint32_t naw; uint64_t aw_frame;   /* ps2igc: this frame's face weights from the animation (own_frame() + 1; 0 none) */
     vrw_msvtx *ring[OWN_RING]; unsigned ring_cur; uint64_t ring_frame;
     vrw_msvtx *fbase, *fwork;             /* vrw216: the face's base and work copies in cached memory */
     uint64_t inst_frame; uint32_t inst_pass, ninst; float inst_key[OWN_INSTANCES][12];
@@ -103,7 +106,7 @@ static int own_mode;   /* 0 our models, 1 the game's, 2 A/B */
 static int own_other_mode;   /* cam11 (debug OTHER MODELS): 1 = the game's own model for every pack model but Travis and his weapons */
 static struct { uint64_t index, loaded, refused, evicted, retired, meshes, drawn, skipped, game_phase, wrong_skeleton, pieces, piece_full, no_texture, shared_names,
                 unknown_model, shared_hidden, shared_drawn, shared_unknown, waiting, no_slot, part_hidden, part_shown, rigid, rigid_mesh_matrix, material_pass, ambiguous,
-                anim_known, anim_no_fingers, anim_unknown, anim_none, anim_cutscene, upper, blends, weights_in, morphed, face_moving; uint32_t unk_frames; float unk_dur; } C;
+                anim_known, anim_no_fingers, anim_unknown, anim_none, anim_cutscene, upper, blends, weights_in, morphed, face_moving, face_anim; uint32_t unk_frames; float unk_dur; } C;
 static struct { uint64_t frame, t; unsigned phase; uint64_t frames[2], us[2]; } FT;
 
 static uint32_t le32(const uint8_t *p){ return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -214,16 +217,29 @@ static void qp_mix(float *q, float *p, const float *qa, const float *pa, const f
     for (unsigned j = 0; j < 4u; j++) q[j] = r[j] * l;
     for (unsigned j = 0; j < 3u; j++) p[j] = pa[j] * (1.0f - u) + pb[j] * u;
 }
-/* a track at time t: the two keys around it blended */
+/* a track at time t: the two keys around it blended. ps2igc: the key found by halving (a cutscene track has up to
+ * ~2900 keys; the linear walk was per bone per frame) */
+static uint32_t key_before(const float *k, uint32_t stride, uint32_t n, float t){   /* the last i with i == 0 or k[i] < t */
+    uint32_t lo = 0, hi = n;
+    while (hi - lo > 1u) { const uint32_t mid = (lo + hi) / 2u; if (k[stride * mid] < t) lo = mid; else hi = mid; }
+    return lo;
+}
 static void track_qp(float *q, float *p, const float *k, uint32_t n, float t){
     const float *a = k;
     if (!(n == 1u || t <= k[0])) {
-        uint32_t i = 0;
-        while (i + 1u < n && k[8u * (i + 1u)] < t) i++;
+        const uint32_t i = key_before(k, 8u, n, t);
         a = k + 8u * i;
         if (i + 1u < n) { const float *b = a + 8; qp_mix(q, p, a + 1, a + 5, b + 1, b + 5, b[0] > a[0] ? (t - a[0]) / (b[0] - a[0]) : 0.0f); return; }
     }
     memcpy(q, a + 1, 16u); memcpy(p, a + 5, 12u);
+}
+/* ps2igc: a face weight track at time t (keys t, w; linear, held at the ends) */
+static float track_w(const float *k, uint32_t n, float t){
+    if (n == 1u || t <= k[0]) return k[1];
+    const uint32_t i = key_before(k, 2u, n, t);
+    if (i + 1u >= n) return k[2u * i + 1u];
+    const float *a = k + 2u * i, *b = a + 2;
+    return b[0] > a[0] ? a[1] + (b[1] - a[1]) * ((t - a[0]) / (b[0] - a[0])) : a[1];
 }
 
 /* ---------------- loading, letting go ---------------- */
@@ -256,7 +272,7 @@ static void slot_free(own_slot *s){
  * 68-byte skinned layout drawn without bones was read as garbage (cam4: the AK47 / shotgun / rifle torn into long triangles) */
 static int model_parse(own_slot *s, unsigned model, const uint8_t *f, uint32_t bytes){
     uint32_t nb, nt, np, nv, ni, nf, na, flags = 0, part = 12u, o, ver;
-    if (bytes >= 48u && memcmp(f, "SHM5", 4) == 0 && (le32(f + 4) == 5u || le32(f + 4) == 6u)) {
+    if (bytes >= 48u && memcmp(f, "SHM5", 4) == 0 && (le32(f + 4) == 5u || le32(f + 4) == 6u || le32(f + 4) == 7u)) {   /* ps2igc: 7 = 6 + face weight tracks */
         ver = le32(f + 4); nb = le32(f + 8); nt = le32(f + 12); np = le32(f + 16); nv = le32(f + 20); ni = le32(f + 24); nf = le32(f + 28); na = le32(f + 32);
         flags = le32(f + 36); part = le32(f + 40); o = 48u;
     } else if (bytes >= 44u && memcmp(f, "SHT2", 4) == 0 && le32(f + 4) == 4u) {
@@ -342,12 +358,25 @@ static int model_parse(own_slot *s, unsigned model, const uint8_t *f, uint32_t b
             if (A->nkeys[k] > (ab - q) / 32u) return 0;
             A->keys[k] = (const float *)(const void *)(am + q); q += A->nkeys[k] * 32u;
         }
+        A->nw = 0u;
+        if (ver >= 7u) {   /* ps2igc: u32 tracks, their key counts, keys (t, w) */
+            if (q + 4u > ab) return 0;
+            A->nw = le32(am + q); q += 4u;
+            if (A->nw > OWN_MORPHS || q + 4u * A->nw > ab) return 0;
+            for (uint32_t k = 0; k < A->nw; k++) A->wn[k] = le32(am + q + 4u * k);
+            q += 4u * A->nw;
+            for (uint32_t k = 0; k < A->nw; k++) {
+                if (!A->wn[k] || A->wn[k] > (ab - q) / 8u) return 0;
+                A->wk[k] = (const float *)(const void *)(am + q); q += A->wn[k] * 8u;
+            }
+        }
         if (first < 0 && A->ps2 >= 0) first = (int)a;
     }
     /* vrw109: the face's morph targets */
     if (q + 12u > ab) return 0;
     const uint32_t m0 = le32(am + q), mn = le32(am + q + 4), nm = le32(am + q + 8); q += 12u;
     if (nm > OWN_MORPHS || (nm && (!mn || m0 > nv || mn > nv - m0 || (flags & MF_RIGID)))) return 0;
+    for (uint32_t a = 0; a < na; a++) if (s->anim[a].nw > nm) return 0;   /* ps2igc: a weight track per target at most */
     for (uint32_t t = 0; t < nm; t++) {
         if (q + 8u > ab) return 0;
         s->mslot[t] = (int32_t)le32(am + q); s->mcount[t] = le32(am + q + 4); q += 8u;
@@ -487,6 +516,24 @@ static void extra_pose(own_slot *s, const vrw_mesh *m){
     }
     (void)anim_pose(s, s->fq, s->fp, &m->anim[L][0], L);
 }
+static uint64_t own_frame(void);
+/* ps2igc: the face's weights from the playing whole-body animation when it has weight tracks (a cutscene's PS2 face
+ * animation, on the body's time line): every PS2 target moves, not only the ones the PSP face has */
+static void face_anim(own_slot *s, const vrw_mesh *m){
+    const vrw_anim_at *r = &m->anim[0][0];
+    if (!r->frames || !s->nmorph) return;
+    for (uint32_t k = 0; k < s->nanims; k++) {
+        const own_anim *A = &s->anim[k];
+        const float d = A->game_dur - r->duration;
+        if (!A->nw || A->frames != r->frames || d >= 1e-3f || d <= -1e-3f || A->layer == 1u) continue;
+        float t = A->game_dur > 0.0f ? r->time * (A->dur / A->game_dur) : r->time;
+        if (t < 0.0f) t = 0.0f;
+        if (t > A->dur) t = A->dur;
+        for (uint32_t j = 0; j < A->nw; j++) s->aw[j] = track_w(A->wk[j], A->wn[j], t);
+        s->naw = A->nw; s->aw_frame = own_frame() + 1u; C.face_anim++;
+        return;
+    }
+}
 
 /* vrw188i: the frame this draw is recorded into (the game thread's serial of the driver's buffer set), not the frame
  * shown: with the core split the builder (CPU1) records frame N+1 before N is shown */
@@ -503,9 +550,10 @@ static const vrw_msvtx *face_vertices(own_slot *s){
     vrw_msvtx *v = s->fwork;   /* vrw216: made in cached memory, then one write into the ring */
     memcpy(v, s->fbase, s->mn * sizeof *v);
     int moving = 0;
+    const int own_w = s->aw_frame == f + 1u;   /* ps2igc: the animation's weights this frame */
     for (uint32_t t = 0; t < s->nmorph; t++) {
         const int32_t sl = s->mslot[t];
-        const float w = sl >= 0 && (uint32_t)sl < s->nweight ? s->weight[sl] : 0.0f;
+        const float w = own_w ? (t < s->naw ? s->aw[t] : 0.0f) : sl >= 0 && (uint32_t)sl < s->nweight ? s->weight[sl] : 0.0f;
         if (w == 0.0f) continue;
         moving = 1;
         for (uint32_t e = 0; e < s->mcount[t]; e++) {
@@ -662,6 +710,7 @@ static int own_draw(own_slot *s, const vrw_mesh *m, const float *world, const fl
             if (s->nextra) mul43(wf[b], s->bind[b], p43);   /* the bone's world: bind x palette */
         }
         extra_pose(s, m);
+        face_anim(s, m);   /* ps2igc: before face_vertices below */
         for (uint32_t k = 0; k < s->nextra; k++) {
             const uint32_t sl = s->fslot[k];
             float d43[12], l43[12];
@@ -708,11 +757,11 @@ void vrw_own_report(void){ VQ_SYNC();
             (unsigned long long)C.wrong_skeleton, (unsigned long long)C.unknown_model, (unsigned long long)C.shared_hidden, (unsigned long long)C.shared_drawn, (unsigned long long)C.shared_unknown, (unsigned long long)C.waiting, (unsigned long long)C.no_slot, (unsigned long long)C.shared_names,
             (unsigned long long)C.part_hidden, (unsigned long long)C.part_shown, (unsigned long long)C.rigid, (unsigned long long)C.rigid_mesh_matrix,
             (unsigned long long)C.material_pass, (unsigned long long)C.pieces, (unsigned long long)C.piece_full, (unsigned long long)C.no_texture);
-    fprintf(stderr, "VRW OWN anim known=%llu no_fingers=%llu unknown=%llu none=%llu cutscene=%llu upper=%llu blends=%llu face weights_in=%llu morphed=%llu moving=%llu"
+    fprintf(stderr, "VRW OWN anim known=%llu no_fingers=%llu unknown=%llu none=%llu cutscene=%llu upper=%llu blends=%llu face weights_in=%llu morphed=%llu moving=%llu face_anim=%llu"
             " last_unknown=%u/%.4f | frame ms: own %.2f (%llu frames) game %.2f (%llu frames)\n",
             (unsigned long long)C.anim_known, (unsigned long long)C.anim_no_fingers, (unsigned long long)C.anim_unknown, (unsigned long long)C.anim_none,
             (unsigned long long)C.anim_cutscene, (unsigned long long)C.upper, (unsigned long long)C.blends,
-            (unsigned long long)C.weights_in, (unsigned long long)C.morphed, (unsigned long long)C.face_moving,
+            (unsigned long long)C.weights_in, (unsigned long long)C.morphed, (unsigned long long)C.face_moving, (unsigned long long)C.face_anim,
             (unsigned)C.unk_frames, (double)C.unk_dur,
             FT.frames[0] ? FT.us[0] / 1000.0 / (double)FT.frames[0] : 0.0, (unsigned long long)FT.frames[0],
             FT.frames[1] ? FT.us[1] / 1000.0 / (double)FT.frames[1] : 0.0, (unsigned long long)FT.frames[1]);

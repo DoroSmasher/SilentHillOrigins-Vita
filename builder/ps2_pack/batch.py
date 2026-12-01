@@ -7,11 +7,13 @@ COSTUMES = ['', 'Ambassador', 'Brawler', 'Butcher', 'Cartographer', 'Collector',
             'LonelyMoon', 'Shooter', 'Sprinter', 'Stalker', 'Vincent', 'Weapons']
 
 # the builder's choices (sho_builder.py --ps2, make_ps2_pack.py --groups): every model is in exactly one group
-GROUPS = {'travis': 'PS2 Travis and weapons', 'monsters': 'PS2 monsters'}
+GROUPS = {'travis': 'PS2 Travis and weapons', 'monsters': 'PS2 monsters', 'cutscene': 'PS2 cutscene characters'}
 
 
 def group(entry):
-    """'monsters' for an enemy, 'travis' for Travis, his costumes, Travis with Alessa and the weapons"""
+    """'cutscene' for the cutscene characters (kind 'igc'), 'monsters' for an enemy, 'travis' for Travis, his
+    costumes, Travis with Alessa and the weapons"""
+    if entry['kind'] == 'igc': return 'cutscene'
     return 'monsters' if entry['package'].startswith('CEnemyBehaviour.') else 'travis'
 
 
@@ -51,6 +53,23 @@ BOSSES = [
 ]
 BATCH1 = BATCH1 + BOSSES
 
+# the cutscene characters (2026-11-30, group cutscene, kind 'igc': ps2_pack/igc.py): re-rigged on the PS2 (fingers,
+# face bones: Lisa +25, Dahlia +22, Alessa +21, Kaufman +10), moved by the PS2 IGC streams, their faces by the
+# cutscenes' PS2 face animations. Aliases: the same PSP model (textures and skeleton) in another package.
+# Not here: TravisMirror (the PSP Travis's textures and 43 bones: the Vita can not tell it from Travis, it is drawn as
+# the PS2 Travis); IGC.Butcher, IGC.2Back, IGC.Nurse (the monsters' models, group monsters).
+CUTSCENE = [
+    {'package': 'CIGCCharacter.Kaufman', 'kind': 'igc'},
+    {'package': 'CIGCCharacter.Lisa', 'kind': 'igc'},
+    {'package': 'CIGCCharacter.Alessa', 'kind': 'igc', 'aliases': ['CIGCCharacter.AlessaRoad']},
+    {'package': 'CIGCCharacter.Dahlia', 'kind': 'igc', 'aliases': ['CIGCCharacter.DahliaVisible']},
+    {'package': 'CIGCCharacter.CharredAlessa', 'kind': 'igc', 'aliases': ['CIGCCharacter.CharredAlessa2']},
+    {'package': 'CIGCCharacter.DrGrady', 'kind': 'igc'},
+    {'package': 'CIGCCharacter.DrGradyWithRope', 'kind': 'igc'},
+    {'package': 'CIGCCharacter.YoungTravis', 'kind': 'igc'},
+]
+BATCH1 = BATCH1 + CUTSCENE
+
 # the next batches (not converted yet; what each still needs: README / the report)
 LATER = {
     # SadDaddy's tongue: the PS2 tongue is another rig (15 nodes against 10: at the bind pose its chain is 3.5 times the
@@ -58,7 +77,7 @@ LATER = {
     # skeleton the PS2 mesh folds back. It needs the whole tongue moved by the PS2 animations (not done; the same
     # triangles, only its texture is better). Until then the game's PSP tongue (its name SD_Tongue is the tongue's alone).
     'bosses': ['CEnemyBehaviour.SadDaddyTongue'],
-    'cutscene': ['CIGCCharacter.Lisa', 'CIGCCharacter.Dahlia', 'CIGCCharacter.DahliaVisible', 'CIGCCharacter.Alessa',
-                 'CIGCCharacter.AlessaRoad', 'CIGCCharacter.CharredAlessa', 'CIGCCharacter.CharredAlessa2', 'CIGCCharacter.Kaufman',
-                 'CIGCCharacter.DrGrady', 'CIGCCharacter.DrGradyWithRope', 'CIGCCharacter.TravisMirror', 'CIGCCharacter.YoungTravis'],
+    # the cutscene characters' edits that differ between the versions (the PS2 keys could be re-timed onto the PSP time
+    # line: IGC_7, IGC_13, IGC_3, IGC_9b) and Travis's own PS2 cutscene face (.Face.Travis.dma): after the Vita test
+    'cutscene': [],
 }

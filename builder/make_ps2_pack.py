@@ -1,10 +1,11 @@
 """Builder option: models from the PS2 version -> one pack, ps2pack.bin (replaces travis.bin).
 
     python builder/make_ps2_pack.py --psp-iso <PSP USA ULUS10285 .iso> --ps2-iso <PS2 Europe SLES-55147 .iso>
-                                    --work <folder> --out <ps2pack.bin> [--groups travis,monsters]
+                                    --work <folder> --out <ps2pack.bin> [--groups travis,monsters,cutscene]
                                     [--only <package>[,..]] [--no-cutscenes]
---groups (default both): travis = PS2 Travis and weapons (his costumes, Travis with Alessa, the weapons),
-monsters = the enemies (ps2_pack/batch.py GROUPS). A model not in the pack stays the game's PSP model.
+--groups (default all three): travis = PS2 Travis and weapons (his costumes, Travis with Alessa, the weapons),
+monsters = the enemies, cutscene = the cutscene characters (Lisa, Dahlia, Alessa, Kaufman, Dr Grady, young Travis:
+ps2_pack/igc.py; ps2_pack/batch.py GROUPS). A model not in the pack stays the game's PSP model.
 
 The Vita reads ux0:data/sho_native/ps2/ps2pack.bin (vrw_own.c); a model it does not find there: the game's PSP model.
 Supported PS2 image: the European release SLES-55147 only. Standard library only (no numpy, no Pillow): the archives
@@ -16,7 +17,7 @@ import argparse, json, pickle, sys, time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / 'ps2_pack'))
-import isoread, rwmisc, model, anim, pack, batch   # noqa: E402
+import isoread, rwmisc, model, anim, pack, batch, igc   # noqa: E402
 
 TRAVIS_FINGER_IDS = set(range(36, 46))
 TRAVIS_PART_ROOT = 12
@@ -38,6 +39,26 @@ def cutscenes(psp_sh, ps2_iso, cache):
     pickle.dump(r, open(cache, 'wb'))
     print('cutscenes read in %.0f s' % (time.time() - t0), flush=True)
     return r
+
+
+def igc_levels(psp_sh, ps2_sh, cache):
+    """the cutscenes' casts (both versions) and the PS2 face animations with their owners (igc.scan_levels over every
+    SH.ARC entry), cached in --work"""
+    if cache.is_file(): return pickle.load(open(cache, 'rb'))
+    t0 = time.time()
+    r = {side: igc.scan_levels((n, A.get(n)) for n in A.names) for side, A in (('psp', psp_sh), ('ps2', ps2_sh))}
+    pickle.dump(r, open(cache, 'wb'))
+    print('cutscene casts and faces read in %.0f s' % (time.time() - t0), flush=True)
+    return r
+
+
+def igc_face(G, cs, keys, notes):
+    """the PS2 face animation of the character (any of its package names) in the cutscene cs: the one the game's data
+    gives it (igc.face_owners), None when there is none"""
+    found = {}
+    for k in keys: found.update(G['ps2']['faces'].get((cs, k), {}))
+    if len(found) > 1: notes.append('%s: %d face animations, the first taken' % (cs, len(found)))
+    return found[sorted(found)[0]] if found else None
 
 
 def psp_texture_users(psp_sh, cache):
@@ -96,7 +117,7 @@ def cutscene_anims(C, finger_nodes):
     return out, notes
 
 
-def convert(entry, psp_sh, ps2_sh, C, rep):
+def convert(entry, psp_sh, ps2_sh, C, rep, G=None):
     name = entry['package']; kind = entry['kind']
     d1 = psp_sh.get(name); d2 = ps2_sh.get(name)
     rigid = kind == 'rigid'
@@ -126,12 +147,22 @@ def convert(entry, psp_sh, ps2_sh, C, rep):
             for k, c in enumerate(ca):
                 anims.append({'psp_nfr': 86, 'psp_dur': c['game_dur'], 'dur': c['dur'], 'ps2': 1000 + base + k, 'layer': anim.LAYER_CUTSCENE, 'tracks': c['tracks']})
             rep['cutscenes'] = len(ca); rep['cutscene_notes'] = notes
+    if kind == 'igc':   # the cutscene characters (ps2_pack/igc.py): the game's palette as it is, the PS2 binds
+        igc.h2_binds(M, [rwmisc.m43(m) for m in [x for x in rwmisc.inverse_binds(d2, c2['at'], True) if x][0]])
+        keys = [name] + entry.get('aliases', []); fnotes = []
+        if C and G:
+            anims += igc.character_anims(M, M['n1'], M['n2'], G['psp']['casts'], G['ps2']['casts'],
+                                         lambda cs: C['streams'].get(cs + '.IGCStream', []),
+                                         lambda cs, ks: igc_face(G, cs, ks, fnotes), keys, rep)
+            rep['cutscene_notes'] = rep.get('cutscene_notes', []) + fnotes
+        for a in anims: a.setdefault('weights', [])   # version 7: the face's weight tracks
     rep['bind_pose_move'] = model.bind_pose_check(M, d2, c2)
     if not rigid:   # the PS2 vertices against the PSP geometries' bounding spheres: at the PS2 bind pose, and put on the PSP's
         sph = model.psp_spheres(d1, c1)
         rep['outside_psp_spheres'] = (model.outside([v[0] for v in M['verts']], sph), model.outside(M.get('moved', []), sph))
         rep['psp_sphere_r'] = max((s[3] for s in sph), default=None)
-    blob, st = pack.write_model(M, tex, anims, part_root, player=entry['kind'] == 'travis' or 'TravisWithAlessa' in name)
+    blob, st = pack.write_model(M, tex, anims, part_root, player=entry['kind'] == 'travis' or 'TravisWithAlessa' in name,
+                                face_first=kind == 'igc')
     rep.update(st)
     psp_bones = 0 if rigid else M['nbones']
     return {'keys': [name] + entry.get('aliases', []), 'rigid': rigid, 'psp_bones': psp_bones, 'claims': claims, 'parts': parts,
@@ -157,14 +188,16 @@ def main():
     todo = [e for e in batch.BATCH1 if batch.group(e) in groups and (not a.only or e['package'] in a.only.split(','))]
     if not todo: fail('no model in the groups %s' % ','.join(groups))
     print('groups:', ', '.join(batch.GROUPS[g] for g in groups), flush=True)
-    C = None
-    if not a.no_cutscenes and any(e['kind'] == 'travis' for e in todo):
+    C = None; G = None
+    if not a.no_cutscenes and any(e['kind'] in ('travis', 'igc') for e in todo):
         C = cutscenes(psp_sh, a.ps2_iso, W / 'cutscenes.pkl')
+    if not a.no_cutscenes and any(e['kind'] == 'igc' for e in todo):
+        G = igc_levels(psp_sh, ps2_sh, W / 'igc_levels.pkl')
     models = []; report = {}
     for e in todo:
         rep = {'kind': e['kind']}; report[e['package']] = rep; t0 = time.time()
         try:
-            m = convert(e, psp_sh, ps2_sh, C, rep); models.append(m); rep['ok'] = True
+            m = convert(e, psp_sh, ps2_sh, C, rep, G); models.append(m); rep['ok'] = True
         except (model.Fail, ValueError, KeyError, IndexError, AssertionError) as x:
             rep['ok'] = False; rep['why'] = '%s: %s' % (type(x).__name__, x)
         rep['seconds'] = round(time.time() - t0, 1)

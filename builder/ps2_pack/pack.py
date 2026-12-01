@@ -30,7 +30,11 @@ flags):
            model: vrw_mvtx { f32 x, y, z, u, v; u8 rgba[4]; f32 n[3] } (36 bytes, the driver's unskinned layout)
   nidx x u16 (from the piece's first vertex); padding to 4
   nanims x { u32 frames, f32 game duration, f32 duration, i32 ps2 + 1, u32 layer; nextra x u32 key count;
-             keys (t, q w x y z, p x y z) }
+             keys (t, q w x y z, p x y z);
+             version 7 only: u32 weight tracks (0, or at most the target count: track k drives morph target k, the
+             cutscene's PS2 face animation), their key counts, keys (t, w) }
+  Version 7 (2026-11-30, the cutscene characters) = version 6 + the weight tracks; written only for a model whose
+  animations carry them, every other model stays version 6 (the same bytes as before).
   morphs: u32 first vertex, vertex count, target count; per target i32 the game's weight slot (-1 none), u32
           entries, entries x (u32 vertex, f32 dpos[3], dnormal[3])"""
 import struct
@@ -42,17 +46,25 @@ EXTRA = 84
 OWN_TEXTURES = 64
 OWN_PIECES = 128
 OWN_BONES = 64
-OWN_EXTRA = 16
+OWN_EXTRA = 32   # the cutscene characters: Lisa +25, Dahlia +22, Alessa +21 (vrw_own.c OWN_EXTRA)
 OWN_ANIMS = 256
 OWN_MORPHS = 16
 OWN_WEIGHTS = 8
 NAME_BYTES = 32
 
 
-def pieces(M):
-    """export.pieces: per texture, triangles into pieces of at most 8 bones (greedy, the smallest union)"""
+def pieces(M, face_first=False):
+    """export.pieces: per texture, triangles into pieces of at most 8 bones (greedy, the smallest union).
+    face_first (the cutscene characters): the triangles of the face's morph vertices in their own pieces, first: the
+    Vita's face copy (the vertex range of the pieces holding morph vertices, x OWN_RING + 2) stays the face's size
+    (Lisa: 2913 -> 571 vertices). Off for the other models: their bytes stay as they were."""
     V = M['verts']; out = []
-    for tex, tris in M['tris'].items():
+    if face_first:
+        fv = {bv for m in M.get('morphs', []) for bv, dp, dn in m['entries']}
+        groups = [(0, tex, [t for t in tris if any(i in fv for i in t)]) for tex, tris in M['tris'].items()]
+        groups += [(1, tex, [t for t in tris if not any(i in fv for i in t)]) for tex, tris in M['tris'].items()]
+    else: groups = [(0, tex, tris) for tex, tris in M['tris'].items()]
+    for _, tex, tris in groups:
         open_ = []
         for t in tris:
             bs = set(b for i in t for b, w in V[i][4])
@@ -76,13 +88,13 @@ def tex_bytes(t, cut):
     return b
 
 
-def write_model(M, textures, anims, part_root=0, player=False):
+def write_model(M, textures, anims, part_root=0, player=False, face_first=False):
     """M: model.convert_*; textures: {name: (texture, cutout)} -> (blob bytes, stats)"""
     V = M['verts']
     texnames = [n for n in M['tris'] if n in textures]
     if len(texnames) != len(M['tris']): raise ValueError('a texture is missing: %s' % [n for n in M['tris'] if n not in textures])
     texid = {n: i for i, n in enumerate(texnames)}
-    P = pieces(M)
+    P = pieces(M, face_first)
     vbytes = bytearray(); ibytes = bytearray(); head = bytearray(); nv = ni = 0; outmap = {}; pstarts = []
     for p in P:
         bones = sorted(p['bones']); slot = {b: k for k, b in enumerate(bones)}
@@ -106,7 +118,8 @@ def write_model(M, textures, anims, part_root=0, player=False):
     ex = M['extra']; nb = M['nbones']
     if nb + len(ex) > OWN_BONES or len(ex) > OWN_EXTRA or len(texnames) > OWN_TEXTURES or len(P) > OWN_PIECES or len(anims) > OWN_ANIMS:
         raise ValueError('over the driver limits: bones %d+%d textures %d pieces %d anims %d' % (nb, len(ex), len(texnames), len(P), len(anims)))
-    out = bytearray(b'SHM5') + struct.pack('<11I', 6, nb, len(texnames), len(P), nv, ni, len(ex), len(anims), (1 if M['rigid'] else 0) | (2 if player else 0), part_root, 0)
+    ver = 7 if any('weights' in a for a in anims) else 6   # v7: per animation the face's weight tracks (the cutscene characters)
+    out = bytearray(b'SHM5') + struct.pack('<11I', ver, nb, len(texnames), len(P), nv, ni, len(ex), len(anims), (1 if M['rigid'] else 0) | (2 if player else 0), part_root, 0)
     for c in M['corr']: out += struct.pack('<12f', *c)
     for m in M['bind']: out += struct.pack('<12f', *m)
     for e in ex: out += struct.pack('<2I12f4f3f', e['slot'], e['parent'], *e['inv'], *e['q'], *e['p'])
@@ -120,6 +133,11 @@ def write_model(M, textures, anims, part_root=0, player=False):
         out += struct.pack('<%dI' % len(a['tracks']), *[len(t) for t in a['tracks']])
         for t in a['tracks']:
             for tt, q, p in t: out += struct.pack('<8f', tt, *q, *p)
+        if ver == 7:   # u32 weight tracks (0, or <= the model's target count: track k drives target k), key counts, keys (t, w)
+            W = a.get('weights') or []
+            out += struct.pack('<I', len(W)) + struct.pack('<%dI' % len(W), *[len(w) for w in W])
+            for w in W:
+                for tt, x in w: out += struct.pack('<2f', tt, x)
     # morphs: the output vertices of the face's vertices, the range of the pieces they are in
     MM = []
     for m in M['morphs']:
@@ -210,7 +228,8 @@ def read_pack(f):
 
 def check_model(f):
     """the loader's checks (vrw_own.c model_parse) in Python -> summary dict; raises on a refusal"""
-    if f[:4] != b'SHM5' or le32(f, 4) != 6: raise ValueError('not a model (version 6)')
+    if f[:4] != b'SHM5' or le32(f, 4) not in (6, 7): raise ValueError('not a model (version 6 or 7)')
+    ver = le32(f, 4)
     nb, nt, np_, nv, ni, nf, na, flags, part_root, _ = struct.unpack_from('<10I', f, 8)
     if nb + nf > OWN_BONES or nf > OWN_EXTRA or not nt or nt > OWN_TEXTURES or not np_ or np_ > OWN_PIECES or not nv or nv > 65536 * 4 or not ni or ni > 262144 * 2 or na > OWN_ANIMS:
         raise ValueError('bad counts')
@@ -244,6 +263,10 @@ def check_model(f):
         if layer > 2: raise ValueError('layer')
         nk = struct.unpack_from('<%dI' % nf, f, o); o += 4 * nf
         o += 32 * sum(nk)
+        if ver == 7:
+            nw = le32(f, o); o += 4
+            if nw > OWN_MORPHS: raise ValueError('animation %d: weight tracks' % a)
+            wk = struct.unpack_from('<%dI' % nw, f, o); o += 4 * nw; o += 8 * sum(wk)
         if o > len(f): raise ValueError('animation %d' % a)
     m0, mn, nm = struct.unpack_from('<3I', f, o); o += 12
     if nm > OWN_MORPHS or (nm and (not mn or m0 + mn > nv)): raise ValueError('morph range')

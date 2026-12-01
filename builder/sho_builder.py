@@ -12,8 +12,9 @@ Steps (each prints one line; a failure stops with a plain message):
 Option --ps2-iso <PS2 Europe SLES-55147 image>: models from the PS2 version (Travis and his costumes, Travis with
 Alessa, the nurses, Momma, the straight jackets, Flauros, Ariel, the guns and some hand weapons: meshes, textures,
 Travis's fingers and face) as ux0/data/sho_native/ps2/ps2pack.bin (make_ps2_pack.py, standard library only).
-Without it: the PSP models. Option --ps2 <groups> (default travis,monsters): which PS2 models, travis = PS2 Travis
-and weapons, monsters = the PS2 monsters; the others stay the PSP models.
+Without it: the PSP models. Option --ps2 <groups> (default travis,monsters,cutscene): which PS2 models, travis = PS2
+Travis and weapons, monsters = the PS2 monsters, cutscene = the PS2 cutscene characters (Lisa, Dahlia, Alessa,
+Kaufman, Dr Grady, young Travis: with their fingers and faces); the others stay the PSP models.
 Option --art <livearea_art.zip> (default: livearea_art.zip next to this repository's README, if it is there): the
 LiveArea pictures (pic0.png, livearea/contents/bg0.png, livearea/contents/startup.png). The archive is kept apart
 from the sources; without it the package gets our placeholder pictures.
@@ -145,13 +146,13 @@ def main():
     ap.add_argument('--internal', action='store_true', help='our internal build: every log line, the full debug menu')
     ap.add_argument('--ps2-iso', help='optional: the PS2 version, Europe SLES-55147 only: models from the PS2 version')
     ap.add_argument('--ps2-python', default=sys.executable, help='the Python for --ps2-iso (no extra modules needed)')
-    ap.add_argument('--ps2', default='travis,monsters', help='with --ps2-iso: travis (PS2 Travis and weapons), monsters'
-                    ' (PS2 monsters), or both: travis,monsters')
+    ap.add_argument('--ps2', default='travis,monsters,cutscene', help='with --ps2-iso: travis (PS2 Travis and weapons),'
+                    ' monsters (PS2 monsters), cutscene (PS2 cutscene characters), or several: travis,monsters,cutscene')
     ap.add_argument('--art', help='the LiveArea pictures archive (default: livearea_art.zip in the repository folder)')
     a = ap.parse_args()
     ps2_groups = [g for g in a.ps2.split(',') if g]
-    if not ps2_groups or any(g not in ('travis', 'monsters') for g in ps2_groups):
-        ap.error('--ps2: travis, monsters or travis,monsters')
+    if not ps2_groups or any(g not in ('travis', 'monsters', 'cutscene') for g in ps2_groups):
+        ap.error('--ps2: one or more of travis, monsters, cutscene (comma separated)')
     if not a.pack and (ROOT / 'build_record.json').is_file(): a.pack = str(ROOT)   # the players' package is a pack itself
     if not a.pack and not a.zig: ap.error('--zig is needed without a pack')
     iso, work = Path(a.iso).resolve(), Path(a.work).resolve()
@@ -243,7 +244,7 @@ def main():
         'the errors; nothing about you (no account, no network address, no name).\n', encoding='utf-8')
     if a.ps2_iso:   # optional: models from the PS2 version (Europe SLES-55147 only)
         print('      models from the PS2 version: %s (a minute)' % ' + '.join(
-            {'travis': 'Travis and weapons', 'monsters': 'monsters'}[g] for g in ps2_groups), flush=True)
+            {'travis': 'Travis and weapons', 'monsters': 'monsters', 'cutscene': 'cutscene characters'}[g] for g in ps2_groups), flush=True)
         run([a.ps2_python] + script(HERE / 'make_ps2_pack.py')[1:] + ['--psp-iso', str(iso), '--ps2-iso', a.ps2_iso,
              '--work', str(work / 'ps2'), '--out', str(data / 'ps2' / 'ps2pack.bin'), '--groups', ','.join(ps2_groups)],
             logs / 'ps2-pack.log')
