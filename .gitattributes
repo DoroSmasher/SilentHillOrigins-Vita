@@ -1,3 +1,3 @@
-# Windows batch files need CRLF line ends (cmd can miss labels otherwise), also in GitHub's ZIP download
-*.bat text eol=crlf
-*.ps1 text eol=crlf
+# Every file is stored byte for byte as it is (no line-end conversion): the build checks some sources by
+# SHA-256, and a clone or GitHub's ZIP must give the same bytes we build with.
+* -text
