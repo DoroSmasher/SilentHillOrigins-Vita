@@ -1,6 +1,6 @@
 # From static recompilation to a native Vita game: porting a PSP RenderWare title to the PS Vita
 
-*A technical write-up of an unofficial fan port of Silent Hill: Origins (PSP) to the PlayStation Vita. Written during the project; this revision covers the journey up to 30 November 2026. The work is ongoing. Rendering now goes through our own Vita RenderWare driver ("VRW", section 7); the game logic still runs as recompiled code.*
+*A technical write-up of an unofficial fan port of Silent Hill: Origins (PSP) to the PlayStation Vita. Written during the project; this revision covers the journey up to 1 December 2026. The work is ongoing. Rendering now goes through our own Vita RenderWare driver ("VRW", section 7); the game logic still runs as recompiled code.*
 
 *Audience: people who port PSP games to the Vita with recompilation or HLE: homebrew developers, reverse engineers, recompiler authors. All numbers are device measurements from the project's logs unless they are marked "estimate". "ms" means milliseconds per frame unless stated otherwise.*
 
@@ -16,7 +16,7 @@
 4. Mistakes and dead ends
 5. The method that works
 6. The native renderer (F1): design, and why it was replaced
-7. The VRW driver and the road to a release (Nov 13–30)
+7. The VRW driver and the road to a release (Nov 13 – Dec 1)
 8. Rules for your own port
 9. Workflow notes (AI-assisted development)
 10. Legal and distribution
@@ -81,6 +81,7 @@ The reference scene throughout is **the opening road scene beside the truck**. I
 | 23–24 Nov | Polish and bug-fix stage: loads, movies on the hardware decoder, system fonts, save thumbnails | — |
 | 25 Nov | "Beta 1": a PC builder that makes the Vita package from the player's own disc image (final archive: fix3, build vrw283) | "almost always 60, with dips" |
 | 30 Nov | Test builds with a free camera and PS2 movies; decision to publish the sources under MIT with a prebuilt VPK | — |
+| 1 Dec | "Beta 3": a one-click builder with a window; a build from a fresh download of the repository passes a clean install | — |
 
 ### 1.4 State at the time of writing (30 Nov)
 
@@ -595,6 +596,12 @@ This section is the most useful part of the document. Each entry gives what we b
 - **What happened:** menu background movies through `sceAvPlayer` took seven device builds of guesses. Every re-encode with x264 failed on `Start`. The working recipe was already in an older branch and in a code comment: copy the PMF's own H.264 stream into MP4 without re-encoding, and use `autoStart=1` for video-only files.
 - **Lesson:** when something "used to work", diff against the build where it worked and read its comments before writing anything new.
 
+### 4.25 Testing the developer's copy instead of what players download
+
+- **What happened:** the one-click builder was tested in the working copy of the sources, where it built. The first build from a fresh download of the public repository stopped at a SHA-256 check of two source files. Git's line-end conversion (`core.autocrlf`) had stored 798 of 1050 files with other line ends than the working copy. The compiler does not care, but two build steps check sources by hash. The bug had been in every commit since the first; nobody had built from a fresh download before.
+- **Fix:** `.gitattributes` says `* -text`, so every file is stored byte for byte, and every file of the repository was compared with the copy the release is built from (0 differences).
+- **Lesson:** test exactly the artefact players get (a fresh clone or the ZIP, the same tools, a clean console), not the folder you work in. Until that test has run, "it should work" is a guess.
+
 ---
 
 ## 5. The method that works
@@ -753,7 +760,7 @@ When F4 is done, the guest CPU, the GE command path, libgu and most of HLE have 
 
 ---
 
-## 7. The VRW driver and the road to a release (Nov 13–30)
+## 7. The VRW driver and the road to a release (Nov 13 – Dec 1)
 
 ### 7.1 What the driver is
 
@@ -876,6 +883,20 @@ The builder was too hard for players, and no tester reported running it. The pla
 - **Licences:** psprecomp (MIT) and the GPU code (MIT) keep their notices. FFmpeg's ATRAC decoder is LGPL-2.1 and is listed in the README.
 
 Status on 30 Nov: the audit is done and the sources are published under MIT, built from a clean copy that was checked to build on its own. The first-launch installer is not written yet, so the PC builder is still the way to install.
+
+Status on 1 Dec: the prebuilt VPK and the first-launch installer are still not done. Instead the PC builder became a one-click tool (section 7.10), so building from the sources is now as easy as running the old closed builder was.
+
+### 7.10 Beta 3: a one-click builder from the public sources (1 Dec)
+
+A builder that needs Python, Zig and VitaSDK installed by hand loses most players at the first step. Beta 3 makes it one double-click:
+
+- **`BUILD.bat`** downloads the embeddable Python with the `curl` and `tar` that every Windows 10/11 has, checks its SHA-256 and unpacks it into a `tools` folder beside the sources. Nothing is installed and nothing goes to the user's profile.
+- **The other tools** are downloaded by the builder itself into the same folder, each pinned by URL and SHA-256: Zig 0.17.1, and the VitaSDK snapshot of 26 September, the very one our release packages are built with (compared file by file with our own toolchain), so a player's executable matches ours. FFmpeg 9.1 comes only when the HD movies are chosen.
+- **A window** (Windows Forms from PowerShell, present on every Windows, so nothing extra to download; the embeddable Python has no Tk): the PSP image, required, and the PS2 image, optional, each checked as soon as it is chosen (disc ID and the SHA-256 of the executable, so a patched image is refused before anything runs); boxes for the PS2 version's Travis and weapons, monsters, cutscene characters and HD movies; a live list of what the package will contain; the build log.
+- **Three parts with stamps:** the game, the PS2 models and the HD movies are built separately, each with a record of exactly what it was made from. Changing only the PS2 choices rebuilds a one-minute part, not the game. `WHAT_IS_INSIDE.txt` in the result lists what the package holds and which old folders to delete on the console to go back to the PSP models or movies.
+- **The free camera and the game's visibility sets.** One of the last fixes before the tag: with the free camera, parts of a room came out black from some angles. The game hides level sectors with RpPVS, whose visibility sets were built for the game's own fixed camera positions. A camera the player moves freely looks where those sets never did, so while the free camera is shown every sector in the view is drawn; the classic camera still uses the game's sets.
+
+The first build a player made from a fresh download of the repository failed. Section 4.25 has the story. After the fix, a package built from a fresh download was installed on a console with every file of the earlier versions removed, and the game ran.
 
 ---
 

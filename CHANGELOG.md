@@ -2,11 +2,30 @@
 
 Versions follow [Semantic Versioning](https://semver.org): `0.x` while the port is in development.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-01 (Beta 3)
+
+### Added
+- **One-click build.** Download the repository as a ZIP, put your image next to `BUILD.bat` and run it. Nothing to
+  install: the first run downloads Python, Zig and VitaSDK into the `tools` folder there, each checked against its
+  SHA-256. VitaSDK is the exact snapshot the release is built with.
+- **A window for the build.** It finds the images in the folder (or you choose them) and checks each at once: a
+  patched or translated ULUS10285 is refused before anything runs. With the PS2 image you tick what to take from
+  the PS2 version: Travis and weapons, monsters, cutscene characters, HD movies. The window lists what the build
+  will contain and shows the build log.
+- **PS2 movies in HD from the window.** The box downloads FFmpeg 9.1 (checked by SHA-256) and converts the movies;
+  no separate tool to run.
+- `WHAT_IS_INSIDE.txt` in `FOR_VITA`: what this package holds, and which folders to delete on the Vita to go back
+  to the PSP models or movies.
+
+### Changed
+- Building again with other PS2 choices does not compile the game again: the game, the PS2 models and the HD movies
+  are made separately, each only when what it is made from has changed.
 
 ### Fixed
 - Free camera: part of a room was drawn black from some angles (the Sanitarium mezzanine). The game hides the
   parts of a level its own fixed cameras can't see; with the free camera everything in view is drawn.
+- Building from a fresh download of the repository stopped at a source check: git had changed the line ends of the
+  files, so two sources no longer matched their SHA-256. Files are now stored byte for byte.
 
 ## [0.2.0] - 2026-12-01 (Beta 2)
 

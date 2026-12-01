@@ -24,11 +24,15 @@ The port is made by **DoroSmasher**. The code was written with AI: **Claude Opus
   filter. Extra Options is open from the start; its original rows still unlock as in the original game.
 - **Hardware movie decoding.** Story movies are decoded by the Vita's H.264 hardware decoder straight from the game's
   own movie files. Music and movie sound (ATRAC3 / ATRAC3plus) are decoded on the Vita.
-- **PS2 extras** from your own PS2 copy (Europe, SLES-55147), both optional:
-  - the PS2 models: Travis and his costumes, Travis with Alessa, the nurses, Momma, Straight Jacket, Flauros, Ariel
-    and the weapons, up to twice the triangles and 256×256 textures (Travis: 4442 triangles instead of 2133, with
-    animated fingers and face);
-  - every story movie at 960×544, in sync with the PSP sound and subtitles.
+- **PS2 extras** from your own PS2 copy (Europe, SLES-55147), each optional, ticked in the build window:
+  - *Travis and weapons:* every costume, Travis carrying Alessa, the guns and the hand weapons, up to twice the
+    triangles and 256×256 textures (Travis: 4442 triangles instead of 2133, with animated fingers and face);
+  - *monsters:* the nurses, Momma, the straight jackets, Flauros, Ariel, the Butcher, Caliban, Carrion Mother,
+    Carrion, Two-Back, Sad Daddy and the Invisible Man;
+  - *cutscene characters:* Kaufman, Lisa, Alessa, Dahlia, Dr Grady and young Travis, with their fingers and faces;
+  - *HD movies:* every story movie at 960×544, in sync with the PSP sound and subtitles.
+- **One-click build on Windows.** `BUILD.bat` downloads its own tools and opens a window where you choose the images
+  and the PS2 extras; nothing is installed on the PC.
 - **System integration.** The Vita's system language, the Vita's system fonts (`ScePgf`), save data with thumbnails
   in the Vita's save system.
 
@@ -40,8 +44,9 @@ The port is made by **DoroSmasher**. The code was written with AI: **Claude Opus
    the safety net: if a shader is ever missing from the package or fails its integrity check, the game builds it on
    the spot instead of crashing.
 2. Build the package from your image (below).
-3. Install `FOR_VITA/SilentHillOrigins.vpk` with VitaShell.
-4. Copy `FOR_VITA/ux0/data/sho_native/game.iso` to `ux0:data/sho_native/` on the Vita.
+3. Install `work/FOR_VITA/SilentHillOrigins.vpk` with VitaShell.
+4. Copy the folder `work/FOR_VITA/ux0/data/sho_native` to `ux0:data/` on the Vita. It holds your image as
+   `game.iso` and, if you chose them, the PS2 models and HD movies.
 
 ## Build
 
@@ -49,7 +54,8 @@ The easy way (Windows 10 or 11, internet, about 1 GB for the tools and a few GB 
 
 1. On this page: **Code → Download ZIP**. Unpack it to a folder with a short path, for example `C:\SHO`.
 2. Put your image of the game (PSP, USA, ULUS10285, `.iso`) into that folder, next to `BUILD.bat`.
-   Optional: the PS2 image (Europe, SLES-55147, `.iso`) for the PS2 models, and `livearea_art.zip`.
+   Optional: the PS2 image (Europe, SLES-55147, `.iso`), and `livearea_art.zip` from the
+   [release page](../../releases) for the LiveArea pictures.
 3. Double-click `BUILD.bat`. A window opens: it finds the images in the folder (or choose them), and with the PS2
    image you tick what to take from the PS2 version: Travis and weapons, monsters, cutscene characters, HD movies.
    It shows what the build will contain. Press **Build**.
@@ -83,7 +89,8 @@ The LiveArea pictures come as a separate archive, `livearea_art.zip`, on the rel
 folder (or pass `--art <path>`) and the builder puts the pictures into the package; without it the package gets
 placeholder pictures.
 
-The PS2 movies are made by a separate tool (Python and [FFmpeg](https://ffmpeg.org) with libx264):
+The PS2 movies (the window's "PS2 movies in HD" box) are made by their own tool (Python and
+[FFmpeg](https://ffmpeg.org) with libx264):
 
 ```
 python builder/make_ps2_movies.py --ps2-iso "<SLES-55147>.iso" --psp-iso "<ULUS10285>.iso" --out <folder> [--plan]
@@ -145,7 +152,8 @@ The cleanup goes step by step; each step is checked to compile to the same machi
 
 | Path | Contents |
 |---|---|
-| `builder/` | The PC builder and its steps. |
+| `BUILD.bat` | The one-click build: fetches the tools and opens the build window (`builder/window.ps1`). |
+| `builder/` | The PC builder and its steps (`easy_build.py` behind the window, `sho_builder.py` the game build). |
 | `vita_game/` | The Vita application: native subsystems, HLE, build script. |
 | `vita_game/vrw/`, `vita_game/vrw_gxm/` | The RenderWare driver (core and GXM backend). |
 | `vita_game/frame_mc/` | Camera, including the free camera (`cam3p.inc`). |
