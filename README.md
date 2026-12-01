@@ -50,10 +50,13 @@ The easy way (Windows 10 or 11, internet, about 1 GB for the tools and a few GB 
 1. On this page: **Code → Download ZIP**. Unpack it to a folder with a short path, for example `C:\SHO`.
 2. Put your image of the game (PSP, USA, ULUS10285, `.iso`) into that folder, next to `BUILD.bat`.
    Optional: the PS2 image (Europe, SLES-55147, `.iso`) for the PS2 models, and `livearea_art.zip`.
-3. Double-click `BUILD.bat`.
+3. Double-click `BUILD.bat`. A window opens: it finds the images in the folder (or choose them), and with the PS2
+   image you tick what to take from the PS2 version: Travis and weapons, monsters, cutscene characters, HD movies.
+   It shows what the build will contain. Press **Build**.
 
 The first run downloads Python, Zig and VitaSDK into the `tools` folder there (portable: nothing is installed, each
-download is checked against its SHA-256). The result is in `work\FOR_VITA`, with `HOW_TO_INSTALL.txt`.
+download is checked against its SHA-256); the HD movies also download FFmpeg. The result is in `work\FOR_VITA`, with
+`WHAT_IS_INSIDE.txt` and `HOW_TO_INSTALL.txt`. Building again with other PS2 choices does not compile the game again.
 
 ### Manual build
 

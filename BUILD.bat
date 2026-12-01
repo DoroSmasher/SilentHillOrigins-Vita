@@ -1,6 +1,6 @@
 @echo off
 rem Silent Hill Origins for PS Vita: one-click build.
-rem Put your game image (PSP, USA, ULUS10285, .iso) next to this file and run it.
+rem Run it: a window asks for your game image(s) and what to take from the PS2 version.
 rem The first run downloads Python, Zig and VitaSDK into the tools folder here (portable, nothing is installed).
 setlocal
 cd /d "%~dp0"
@@ -27,6 +27,13 @@ del "%TOOLS%\python.zip"
 rem without the ._pth file this Python behaves like a normal one (finds the scripts next to the one it runs)
 del "%TOOLS%\python\python314._pth"
 :run
+if not "%~1"=="" goto console
+rem the window (builder\window.ps1): choose the images and what to take from the PS2 version
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0builder\window.ps1" -Python "%PY%"
+if errorlevel 1 goto fail
+exit /b 0
+:console
+rem options given (see builder\easy_build.py): no window, the build in this console
 "%PY%" builder\easy_build.py %*
 if errorlevel 1 goto fail
 echo.
