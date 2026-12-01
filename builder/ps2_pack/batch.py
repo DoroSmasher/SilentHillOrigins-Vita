@@ -6,6 +6,15 @@ model is better (PS2_VS_PSP_CHARACTERS.md, items: triangles x1.15 or more)."""
 COSTUMES = ['', 'Ambassador', 'Brawler', 'Butcher', 'Cartographer', 'Collector', 'Dog', 'Explorer', 'Fireman',
             'LonelyMoon', 'Shooter', 'Sprinter', 'Stalker', 'Vincent', 'Weapons']
 
+# the builder's choices (sho_builder.py --ps2, make_ps2_pack.py --groups): every model is in exactly one group
+GROUPS = {'travis': 'PS2 Travis and weapons', 'monsters': 'PS2 monsters'}
+
+
+def group(entry):
+    """'monsters' for an enemy, 'travis' for Travis, his costumes, Travis with Alessa and the weapons"""
+    return 'monsters' if entry['package'].startswith('CEnemyBehaviour.') else 'travis'
+
+
 BATCH1 = (
     [{'package': 'CPlayerBehaviour.Travis' + c, 'kind': 'travis'} for c in COSTUMES]
     + [{'package': 'CPlayerBehaviour.TravisWithAlessa' + c, 'kind': 'skinned'} for c in COSTUMES]

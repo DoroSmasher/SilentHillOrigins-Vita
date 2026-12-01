@@ -1,7 +1,10 @@
 """Builder option: models from the PS2 version -> one pack, ps2pack.bin (replaces travis.bin).
 
     python builder/make_ps2_pack.py --psp-iso <PSP USA ULUS10285 .iso> --ps2-iso <PS2 Europe SLES-55147 .iso>
-                                    --work <folder> --out <ps2pack.bin> [--only <package>[,..]] [--no-cutscenes]
+                                    --work <folder> --out <ps2pack.bin> [--groups travis,monsters]
+                                    [--only <package>[,..]] [--no-cutscenes]
+--groups (default both): travis = PS2 Travis and weapons (his costumes, Travis with Alessa, the weapons),
+monsters = the enemies (ps2_pack/batch.py GROUPS). A model not in the pack stays the game's PSP model.
 
 The Vita reads ux0:data/sho_native/ps2/ps2pack.bin (vrw_own.c); a model it does not find there: the game's PSP model.
 Supported PS2 image: the European release SLES-55147 only. Standard library only (no numpy, no Pillow): the archives
@@ -141,12 +144,19 @@ def main():
     ap.add_argument('--psp-iso', required=True); ap.add_argument('--ps2-iso', required=True)
     ap.add_argument('--work', required=True); ap.add_argument('--out', required=True)
     ap.add_argument('--only', default=''); ap.add_argument('--no-cutscenes', action='store_true')
+    ap.add_argument('--groups', default=','.join(batch.GROUPS), help='which models: ' + ', '.join(
+        '%s = %s' % kv for kv in batch.GROUPS.items()))
     a = ap.parse_args()
+    groups = [g for g in a.groups.split(',') if g]
+    if not groups or any(g not in batch.GROUPS for g in groups):
+        fail('--groups: one or more of %s' % ', '.join(batch.GROUPS))
     W = Path(a.work).resolve(); W.mkdir(parents=True, exist_ok=True)
     if not isoread.ps2_disc_ok(a.ps2_iso):
         fail('the PS2 image must be the European Silent Hill Origins, SLES-55147 (SYSTEM.CNF names SLES_551.47).')
     psp_sh = isoread.Archive(a.psp_iso, '/PSP_GAME/USRDIR/SH.ARC'); ps2_sh = isoread.Archive(a.ps2_iso, 'SH.ARC')
-    todo = [e for e in batch.BATCH1 if not a.only or e['package'] in a.only.split(',')]
+    todo = [e for e in batch.BATCH1 if batch.group(e) in groups and (not a.only or e['package'] in a.only.split(','))]
+    if not todo: fail('no model in the groups %s' % ','.join(groups))
+    print('groups:', ', '.join(batch.GROUPS[g] for g in groups), flush=True)
     C = None
     if not a.no_cutscenes and any(e['kind'] == 'travis' for e in todo):
         C = cutscenes(psp_sh, a.ps2_iso, W / 'cutscenes.pkl')
