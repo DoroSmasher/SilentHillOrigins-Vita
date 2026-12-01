@@ -2,9 +2,9 @@
 
 Versions follow [Semantic Versioning](https://semver.org): `0.x` while the port is in development.
 
-## [0.3.0] - 2026-12-01 (Beta 3)
+## [0.2.0] - 2026-12-01 (Beta 2)
 
-Everything since Beta 1 (0.1.0, 25 November), the last build players had. There was no public 0.2.0.
+Everything since Beta 1 (0.1.0, 25 November).
 
 ### Added
 - **Open source.** The whole port is on GitHub under MIT: the Vita app, the RenderWare driver, the recompiler runtime

@@ -81,7 +81,7 @@ The reference scene throughout is **the opening road scene beside the truck**. I
 | 23–24 Nov | Polish and bug-fix stage: loads, movies on the hardware decoder, system fonts, save thumbnails | — |
 | 25 Nov | "Beta 1": a PC builder that makes the Vita package from the player's own disc image (final archive: fix3, build vrw283) | "almost always 60, with dips" |
 | 30 Nov | Test builds with a free camera and PS2 movies; decision to publish the sources under MIT with a prebuilt VPK | — |
-| 1 Dec | "Beta 3": a one-click builder with a window; a build from a fresh download of the repository passes a clean install | — |
+| 1 Dec | "Beta 2": a one-click builder with a window; a build from a fresh download of the repository passes a clean install | — |
 
 ### 1.4 State at the time of writing (30 Nov)
 
@@ -886,9 +886,9 @@ Status on 30 Nov: the audit is done and the sources are published under MIT, bui
 
 Status on 1 Dec: the prebuilt VPK and the first-launch installer are still not done. Instead the PC builder became a one-click tool (section 7.10), so building from the sources is now as easy as running the old closed builder was.
 
-### 7.10 Beta 3: a one-click builder from the public sources (1 Dec)
+### 7.10 Beta 2: a one-click builder from the public sources (1 Dec)
 
-A builder that needs Python, Zig and VitaSDK installed by hand loses most players at the first step. Beta 3 makes it one double-click:
+A builder that needs Python, Zig and VitaSDK installed by hand loses most players at the first step. Beta 2 makes it one double-click:
 
 - **`BUILD.bat`** downloads the embeddable Python with the `curl` and `tar` that every Windows 10/11 has, checks its SHA-256 and unpacks it into a `tools` folder beside the sources. Nothing is installed and nothing goes to the user's profile.
 - **The other tools** are downloaded by the builder itself into the same folder, each pinned by URL and SHA-256: Zig 0.17.1, and the VitaSDK snapshot of 26 September, the very one our release packages are built with (compared file by file with our own toolchain), so a player's executable matches ours. FFmpeg 9.1 comes only when the HD movies are chosen.
