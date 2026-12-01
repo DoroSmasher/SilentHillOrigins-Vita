@@ -45,6 +45,18 @@ The port is made by **DoroSmasher**. The code was written with AI: **Claude Opus
 
 ## Build
 
+The easy way (Windows 10 or 11, internet, about 1 GB for the tools and a few GB for the build):
+
+1. On this page: **Code → Download ZIP**. Unpack it to a folder with a short path, for example `C:\SHO`.
+2. Put your image of the game (PSP, USA, ULUS10285, `.iso`) into that folder, next to `BUILD.bat`.
+   Optional: the PS2 image (Europe, SLES-55147, `.iso`) for the PS2 models, and `livearea_art.zip`.
+3. Double-click `BUILD.bat`.
+
+The first run downloads Python, Zig and VitaSDK into the `tools` folder there (portable: nothing is installed, each
+download is checked against its SHA-256). The result is in `work\FOR_VITA`, with `HOW_TO_INSTALL.txt`.
+
+### Manual build
+
 Requirements: Windows, Python 3.11+, [VitaSDK](https://vitasdk.org) (`VITASDK` set, or `--sdk`),
 [Zig](https://ziglang.org).
 
