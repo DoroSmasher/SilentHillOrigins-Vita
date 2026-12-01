@@ -35,11 +35,29 @@ BATCH1 = (
         'Lamp', 'LightStand', 'LonelyMoonGauntlets', 'MeatCleaver', 'TV')]
 )
 
+# bosses and the other enemies (2026-11-30), group monsters. Aliases: packages whose PSP model is the same (the same PSP
+# textures and skeleton): IGC.Butcher and IGC.2Back are the enemies' models in the cutscenes, CalibanBoss is Caliban.
+# 2Back's (10003) and SadDaddy's (10003, 50) extra PS2 bones carry no vertex: kept as extra bones like Travis with
+# Alessa's (12 of his 15 carry none either), they change nothing drawn. Carrion and CarrionMother share en_CA_06 / en_CA_09
+# (32 bones both): those meshes follow the model drawn at their place (cam6).
+BOSSES = [
+    {'package': 'CEnemyBehaviour.Butcher', 'kind': 'skinned', 'aliases': ['CIGCCharacter.Butcher']},
+    {'package': 'CEnemyBehaviour.Caliban', 'kind': 'skinned', 'aliases': ['CEnemyBehaviour.CalibanBoss']},
+    {'package': 'CEnemyBehaviour.CarrionMother', 'kind': 'skinned'},
+    {'package': 'CEnemyBehaviour.Carrion', 'kind': 'skinned'},
+    {'package': 'CEnemyBehaviour.2Back', 'kind': 'skinned', 'aliases': ['CEnemyBehaviour.2BackNoTNF', 'CIGCCharacter.2Back']},
+    {'package': 'CEnemyBehaviour.SadDaddy', 'kind': 'skinned'},
+    {'package': 'CEnemyBehaviour.InvisibleMan', 'kind': 'skinned'},
+]
+BATCH1 = BATCH1 + BOSSES
+
 # the next batches (not converted yet; what each still needs: README / the report)
 LATER = {
-    'bosses': ['CEnemyBehaviour.Butcher', 'CIGCCharacter.Butcher', 'CEnemyBehaviour.Caliban', 'CEnemyBehaviour.CalibanBoss',
-               'CEnemyBehaviour.CarrionMother', 'CEnemyBehaviour.2Back', 'CEnemyBehaviour.2BackNoTNF', 'CIGCCharacter.2Back',
-               'CEnemyBehaviour.SadDaddy', 'CEnemyBehaviour.SadDaddyTongue', 'CEnemyBehaviour.Carrion', 'CEnemyBehaviour.InvisibleMan'],
+    # SadDaddy's tongue: the PS2 tongue is another rig (15 nodes against 10: at the bind pose its chain is 3.5 times the
+    # PSP's; in the animations the PSP stretches bones 2-5 by their keys where the PS2 has 4 more bones): on the PSP
+    # skeleton the PS2 mesh folds back. It needs the whole tongue moved by the PS2 animations (not done; the same
+    # triangles, only its texture is better). Until then the game's PSP tongue (its name SD_Tongue is the tongue's alone).
+    'bosses': ['CEnemyBehaviour.SadDaddyTongue'],
     'cutscene': ['CIGCCharacter.Lisa', 'CIGCCharacter.Dahlia', 'CIGCCharacter.DahliaVisible', 'CIGCCharacter.Alessa',
                  'CIGCCharacter.AlessaRoad', 'CIGCCharacter.CharredAlessa', 'CIGCCharacter.CharredAlessa2', 'CIGCCharacter.Kaufman',
                  'CIGCCharacter.DrGrady', 'CIGCCharacter.DrGradyWithRope', 'CIGCCharacter.TravisMirror', 'CIGCCharacter.YoungTravis'],
