@@ -127,6 +127,7 @@ frame to the GPU, and the movie decoder and helper work share CPU2.
 | `licenses/` | Licence texts of third-party work. |
 
 The full story of the port, with measurements, mistakes and what worked, is in [PORT_JOURNEY.md](PORT_JOURNEY.md).
+What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

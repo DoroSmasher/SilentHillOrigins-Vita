@@ -2,6 +2,7 @@
 *.md
 !README.md
 !PORT_JOURNEY.md
+!CHANGELOG.md
 !THIRD_PARTY.md
 !gpu/PROVENANCE.md
 !repo/FORK-NOTES.md
