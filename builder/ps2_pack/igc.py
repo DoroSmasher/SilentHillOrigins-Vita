@@ -185,6 +185,33 @@ def h2_binds(M, inv2):
     M['bind'] = [rwmisc.inv(inv2[i2[n[0]]]) if n[0] in i2 else b for n, b in zip(M['n1'], M['bind'])]
 
 
+ARM_ROOTS = (6, 13)   # HAnim ids of the clavicles (right, left)
+
+
+def arm_overrides(M, inv2, report):
+    """arms (2026-12-01): the arm bones (a clavicle and every PSP bone below it) as 'override' entries, posed from the
+    PS2 cutscene keys like the extra bones (local key x the parent's world, x the PS2 inverse bind): the PSP stream of
+    IGC_7 turns Kaufman's clavicles 33-49 deg up and his shoulders back (checked offline, 2026-12-01), which
+    the PS2 mesh shows. -> entries in parent-first order (their parents: a main bone or an earlier entry)"""
+    n1, n2 = M['n1'], M['n2']; par1 = rwmisc.parents(n1); par2 = rwmisc.parents(n2)
+    i2 = {n[0]: k for k, n in enumerate(n2)}
+    arm = set()
+    for s in range(len(n1)):
+        b = s
+        while b >= 0 and n1[b][0] not in ARM_ROOTS: b = par1[b]
+        if b >= 0: arm.add(s)
+    out = []; skipped = []
+    for s in sorted(arm):
+        hid = n1[s][0]; p1 = par1[s]
+        if hid not in i2 or p1 < 0: skipped.append(hid); continue
+        k = i2[hid]; p2 = par2[k]
+        if p2 < 0 or n2[p2][0] != n1[p1][0]: skipped.append(hid); continue   # the same parent on both skeletons
+        local = rwmisc.mul(rwmisc.inv(inv2[k]), inv2[p2])
+        out.append({'node': k, 'slot': s, 'parent': p1, 'inv': inv2[k], 'q': rwmisc.quat_of(local), 'p': tuple(local[9:12])})
+    report['arm_overrides'] = [n1[e['slot']][0] for e in out]; report['arm_skipped'] = skipped
+    return out
+
+
 def scan_levels(entries):
     """(name, bytes) of one SH.ARC -> {'casts': {cutscene: [(nodes, duration)]}, 'faces': {(cutscene, owner):
     {guid: interpolators}}}: what the converter needs from the levels; a level is dropped once scanned"""

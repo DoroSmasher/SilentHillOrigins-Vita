@@ -39,7 +39,7 @@
 #define OWN_TEXTURES 64u
 #define OWN_PIECES 128u
 #define OWN_BONES 64u
-#define OWN_EXTRA 32u                 /* ps2igc: the cutscene characters (Lisa +25, Dahlia +22, Alessa +21) */
+#define OWN_EXTRA 48u                 /* ps2igc: the cutscene characters (Lisa +25, Dahlia +22, Alessa +21); arms: + their arm overrides */
 #define OWN_ANIMS 256u
 #define OWN_AB_FRAMES 300u
 #define OWN_MORPHS 16u
@@ -77,6 +77,7 @@ typedef struct {
     int state;                            /* 0 free, 1 ready */
     uint32_t model, flags, part_root, version;
     uint32_t nbones, ntex, npieces, nverts, nidx, nextra, nanims;
+    uint32_t nover; int cut;              /* arms (v8): the first nover extra entries pose main bones (the arms), applied while cut (a cutscene animation plays) */
     float corr[OWN_BONES][12], bind[OWN_BONES][12];
     uint32_t fslot[OWN_EXTRA], fparent[OWN_EXTRA]; float finv[OWN_EXTRA][12], fq[OWN_EXTRA][4], fp[OWN_EXTRA][3];   /* the extra bones' pose, kept */
     uint8_t cutout[OWN_TEXTURES];
@@ -271,15 +272,16 @@ static void slot_free(own_slot *s){
  * cam5: a rigid model's vertices are vrw_mvtx (36 bytes): an unskinned draw reads that stride (vrw_gxm_render.c), the
  * 68-byte skinned layout drawn without bones was read as garbage (cam4: the AK47 / shotgun / rifle torn into long triangles) */
 static int model_parse(own_slot *s, unsigned model, const uint8_t *f, uint32_t bytes){
-    uint32_t nb, nt, np, nv, ni, nf, na, flags = 0, part = 12u, o, ver;
-    if (bytes >= 48u && memcmp(f, "SHM5", 4) == 0 && (le32(f + 4) == 5u || le32(f + 4) == 6u || le32(f + 4) == 7u)) {   /* ps2igc: 7 = 6 + face weight tracks */
+    uint32_t nb, nt, np, nv, ni, nf, na, flags = 0, part = 12u, o, ver, nover = 0u;
+    if (bytes >= 48u && memcmp(f, "SHM5", 4) == 0 && (le32(f + 4) == 5u || le32(f + 4) == 6u || le32(f + 4) == 7u || le32(f + 4) == 8u)) {   /* ps2igc: 7 = 6 + face weight tracks; arms: 8 = 7 + arm overrides */
         ver = le32(f + 4); nb = le32(f + 8); nt = le32(f + 12); np = le32(f + 16); nv = le32(f + 20); ni = le32(f + 24); nf = le32(f + 28); na = le32(f + 32);
         flags = le32(f + 36); part = le32(f + 40); o = 48u;
+        if (ver >= 8u) nover = le32(f + 44);
     } else if (bytes >= 44u && memcmp(f, "SHT2", 4) == 0 && le32(f + 4) == 4u) {
         ver = 4u; nb = le32(f + 8); nt = le32(f + 12); np = le32(f + 16); nv = le32(f + 20); ni = le32(f + 24); nf = le32(f + 28); na = le32(f + 32); o = 44u;
     } else { fprintf(stderr, "VRW OWN model %u: not a model file (version 4, 5 or 6)\n", model); return 0; }
     if (ver == 5u && (flags & MF_RIGID)) { fprintf(stderr, "VRW OWN model %u: a version 5 rigid model (wrong vertex layout)\n", model); return 0; }
-    if (nb + nf > OWN_BONES || nf > OWN_EXTRA || !nt || nt > OWN_TEXTURES || !np || np > OWN_PIECES || !nv || nv > 262144u || !ni || ni > 524288u || na > OWN_ANIMS
+    if (nover > nf || nb + nf - nover > OWN_BONES || nf > OWN_EXTRA || !nt || nt > OWN_TEXTURES || !np || np > OWN_PIECES || !nv || nv > 262144u || !ni || ni > 524288u || na > OWN_ANIMS
         || ((flags & MF_RIGID) && (nb || nf || na)) || (!(flags & MF_RIGID) && !nb)) {
         fprintf(stderr, "VRW OWN model %u: bad counts\n", model); return 0;
     }
@@ -289,7 +291,9 @@ static int model_parse(own_slot *s, unsigned model, const uint8_t *f, uint32_t b
     memcpy(s->bind, f + o, nb * 48u); o += nb * 48u;
     for (uint32_t k = 0; k < nf; k++, o += xb) {
         s->fslot[k] = le32(f + o); s->fparent[k] = le32(f + o + 4); memcpy(s->finv[k], f + o + 8, 48u);
-        if (s->fslot[k] != nb + k || s->fparent[k] >= s->fslot[k]) return 0;   /* in order, a parent before its child */
+        if (k < nover ? s->fslot[k] >= nb : s->fslot[k] != nb + k - nover) return 0;   /* arms: overrides (main bones) first, then the extra bones in order */
+        if (s->fparent[k] >= s->fslot[k] && k >= nover) return 0;   /* a parent before its child */
+        if (k < nover && s->fparent[k] >= nb) return 0;
         if (ver >= 5u) { memcpy(s->fq[k], f + o + 56, 16u); memcpy(s->fp[k], f + o + 72, 12u); }
         else { s->fq[k][0] = 1.0f; s->fq[k][1] = s->fq[k][2] = s->fq[k][3] = 0.0f; s->fp[k][0] = s->fp[k][1] = s->fp[k][2] = 0.0f; }
     }
@@ -400,7 +404,7 @@ static int model_parse(own_slot *s, unsigned model, const uint8_t *f, uint32_t b
     for (uint32_t k = 0; k < nf; k++)
         if (first >= 0 && s->anim[first].nkeys[k]) track_qp(s->fq[k], s->fp[k], s->anim[first].keys[k], s->anim[first].nkeys[k], 0.0f);
     s->model = model; s->flags = flags; s->part_root = part; s->version = ver;
-    s->nbones = nb; s->npieces = np; s->nverts = nv; s->nidx = ni; s->nextra = nf; s->nanims = na; s->bytes = held;
+    s->nbones = nb; s->npieces = np; s->nverts = nv; s->nidx = ni; s->nextra = nf; s->nanims = na; s->bytes = held; s->nover = nover; s->cut = 0;
     s->last_used = vrw_frames_shown();
     fprintf(stderr, "VRW OWN model %u: bones=%u extra=%u textures=%u pieces=%u verts=%u indices=%u anims=%u morphs=%u bytes=%u\n", model, (unsigned)nb, (unsigned)nf,
             (unsigned)nt, (unsigned)np, (unsigned)nv, (unsigned)ni, (unsigned)na, (unsigned)nm, (unsigned)held);
@@ -491,15 +495,17 @@ static int anim_pose(const own_slot *s, float (*q)[4], float (*p)[3], const vrw_
     if (!A) { C.anim_unknown++; C.unk_frames = r->frames; C.unk_dur = r->duration; return 0; }
     if (A->ps2 < 0) { C.anim_no_fingers++; return 0; }
     C.anim_known++; if (A->layer == 2u) C.anim_cutscene++;
+    const int known = A->layer == 2u ? 2 : 1;   /* arms: 2 = a cutscene animation */
     float t = A->game_dur > 0.0f ? r->time * (A->dur / A->game_dur) : r->time;   /* vrw107: the PS2 animation may be slower or faster */
     if (t < 0.0f) t = 0.0f;
     if (t > A->dur) t = A->dur;
     for (uint32_t k = 0; k < s->nextra; k++) if (A->nkeys[k]) track_qp(q[k], p[k], A->keys[k], A->nkeys[k], t);
-    return 1;
+    return known;
 }
 /* the extra bones' pose: the upper body's animation while it is on, else the whole body's; a cross-fade blends its
  * two animations (an unknown one: the pose kept) */
 static void extra_pose(own_slot *s, const vrw_mesh *m){
+    s->cut = 0;
     if (!s->nanims) return;
     const unsigned L = m->anim_upper ? 1u : 0u;
     if (L) C.upper++;
@@ -510,11 +516,12 @@ static void extra_pose(own_slot *s, const vrw_mesh *m){
         const int ka = anim_pose(s, qa, pa, &m->anim[L][1], L), kb = anim_pose(s, qb, pb, &m->anim[L][2], L);
         if (!ka && !kb) return;
         C.blends++;
+        s->cut = ka == 2 || kb == 2;
         const float w = u > 1.0f ? 1.0f : u;
         for (uint32_t k = 0; k < s->nextra; k++) qp_mix(s->fq[k], s->fp[k], qa[k], pa[k], qb[k], pb[k], w);
         return;
     }
-    (void)anim_pose(s, s->fq, s->fp, &m->anim[L][0], L);
+    s->cut = anim_pose(s, s->fq, s->fp, &m->anim[L][0], L) == 2;
 }
 static uint64_t own_frame(void);
 /* ps2igc: the face's weights from the playing whole-body animation when it has weight tracks (a cutscene's PS2 face
@@ -712,6 +719,7 @@ static int own_draw(own_slot *s, const vrw_mesh *m, const float *world, const fl
         extra_pose(s, m);
         face_anim(s, m);   /* ps2igc: before face_vertices below */
         for (uint32_t k = 0; k < s->nextra; k++) {
+            if (k < s->nover && !s->cut) continue;   /* arms: outside a cutscene the game's palette */
             const uint32_t sl = s->fslot[k];
             float d43[12], l43[12];
             key_local(l43, s->fq[k], s->fp[k]);

@@ -148,7 +148,10 @@ def convert(entry, psp_sh, ps2_sh, C, rep, G=None):
                 anims.append({'psp_nfr': 86, 'psp_dur': c['game_dur'], 'dur': c['dur'], 'ps2': 1000 + base + k, 'layer': anim.LAYER_CUTSCENE, 'tracks': c['tracks']})
             rep['cutscenes'] = len(ca); rep['cutscene_notes'] = notes
     if kind == 'igc':   # the cutscene characters (ps2_pack/igc.py): the game's palette as it is, the PS2 binds
-        igc.h2_binds(M, [rwmisc.m43(m) for m in [x for x in rwmisc.inverse_binds(d2, c2['at'], True) if x][0]])
+        inv2_ = [rwmisc.m43(m) for m in [x for x in rwmisc.inverse_binds(d2, c2['at'], True) if x][0]]
+        igc.h2_binds(M, inv2_)
+        ov = igc.arm_overrides(M, inv2_, rep)   # arms (2026-12-01): the arms from the PS2 cutscene
+        M['extra'] = ov + M['extra']; M['n_override'] = len(ov)
         keys = [name] + entry.get('aliases', []); fnotes = []
         if C and G:
             anims += igc.character_anims(M, M['n1'], M['n2'], G['psp']['casts'], G['ps2']['casts'],

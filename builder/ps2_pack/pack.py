@@ -46,7 +46,7 @@ EXTRA = 84
 OWN_TEXTURES = 64
 OWN_PIECES = 128
 OWN_BONES = 64
-OWN_EXTRA = 32   # the cutscene characters: Lisa +25, Dahlia +22, Alessa +21 (vrw_own.c OWN_EXTRA)
+OWN_EXTRA = 48   # the cutscene characters: Lisa +25, Dahlia +22, Alessa +21, + their arm overrides (vrw_own.c OWN_EXTRA)
 OWN_ANIMS = 256
 OWN_MORPHS = 16
 OWN_WEIGHTS = 8
@@ -116,10 +116,12 @@ def write_model(M, textures, anims, part_root=0, player=False, face_first=False)
         pstarts.append((nv, len(local)))
         nv += len(local); ni += len(idx)
     ex = M['extra']; nb = M['nbones']
-    if nb + len(ex) > OWN_BONES or len(ex) > OWN_EXTRA or len(texnames) > OWN_TEXTURES or len(P) > OWN_PIECES or len(anims) > OWN_ANIMS:
+    nov = M.get('n_override', 0)   # arms: the first nov entries pose main bones (version 8)
+    if nb + len(ex) - nov > OWN_BONES or len(ex) > OWN_EXTRA or len(texnames) > OWN_TEXTURES or len(P) > OWN_PIECES or len(anims) > OWN_ANIMS:
         raise ValueError('over the driver limits: bones %d+%d textures %d pieces %d anims %d' % (nb, len(ex), len(texnames), len(P), len(anims)))
     ver = 7 if any('weights' in a for a in anims) else 6   # v7: per animation the face's weight tracks (the cutscene characters)
-    out = bytearray(b'SHM5') + struct.pack('<11I', ver, nb, len(texnames), len(P), nv, ni, len(ex), len(anims), (1 if M['rigid'] else 0) | (2 if player else 0), part_root, 0)
+    if nov: ver = 8   # v8 = v7 + header word 11: the number of override entries at the start of the extra list
+    out = bytearray(b'SHM5') + struct.pack('<11I', ver, nb, len(texnames), len(P), nv, ni, len(ex), len(anims), (1 if M['rigid'] else 0) | (2 if player else 0), part_root, nov)
     for c in M['corr']: out += struct.pack('<12f', *c)
     for m in M['bind']: out += struct.pack('<12f', *m)
     for e in ex: out += struct.pack('<2I12f4f3f', e['slot'], e['parent'], *e['inv'], *e['q'], *e['p'])
@@ -133,7 +135,7 @@ def write_model(M, textures, anims, part_root=0, player=False, face_first=False)
         out += struct.pack('<%dI' % len(a['tracks']), *[len(t) for t in a['tracks']])
         for t in a['tracks']:
             for tt, q, p in t: out += struct.pack('<8f', tt, *q, *p)
-        if ver == 7:   # u32 weight tracks (0, or <= the model's target count: track k drives target k), key counts, keys (t, w)
+        if ver >= 7:   # u32 weight tracks (0, or <= the model's target count: track k drives target k), key counts, keys (t, w)
             W = a.get('weights') or []
             out += struct.pack('<I', len(W)) + struct.pack('<%dI' % len(W), *[len(w) for w in W])
             for w in W:
@@ -228,16 +230,19 @@ def read_pack(f):
 
 def check_model(f):
     """the loader's checks (vrw_own.c model_parse) in Python -> summary dict; raises on a refusal"""
-    if f[:4] != b'SHM5' or le32(f, 4) not in (6, 7): raise ValueError('not a model (version 6 or 7)')
+    if f[:4] != b'SHM5' or le32(f, 4) not in (6, 7, 8): raise ValueError('not a model (version 6, 7 or 8)')
     ver = le32(f, 4)
-    nb, nt, np_, nv, ni, nf, na, flags, part_root, _ = struct.unpack_from('<10I', f, 8)
-    if nb + nf > OWN_BONES or nf > OWN_EXTRA or not nt or nt > OWN_TEXTURES or not np_ or np_ > OWN_PIECES or not nv or nv > 65536 * 4 or not ni or ni > 262144 * 2 or na > OWN_ANIMS:
+    nb, nt, np_, nv, ni, nf, na, flags, part_root, nov = struct.unpack_from('<10I', f, 8)
+    if ver < 8: nov = 0
+    if nov > nf or nb + nf - nov > OWN_BONES or nf > OWN_EXTRA or not nt or nt > OWN_TEXTURES or not np_ or np_ > OWN_PIECES or not nv or nv > 65536 * 4 or not ni or ni > 262144 * 2 or na > OWN_ANIMS:
         raise ValueError('bad counts')
     if (flags & 1) and (nb or nf or na): raise ValueError('rigid with bones')
     o = 48 + nb * 96
     for k in range(nf):
         slot, par = struct.unpack_from('<2I', f, o)
-        if slot != nb + k or par >= slot: raise ValueError('extra bone order')
+        if k < nov:   # arms: an override of a main bone, after its parent
+            if slot >= nb or par >= slot: raise ValueError('override order')
+        elif slot != nb + k - nov or par >= slot: raise ValueError('extra bone order')
         o += EXTRA
     tex = []
     for t in range(nt):
@@ -252,7 +257,7 @@ def check_model(f):
     for p in range(np_):
         tx, fv, pv, fi, pn, pb = struct.unpack_from('<6I', f, o); bones = struct.unpack_from('<8H', f, o + 24); o += PIECE
         if tx >= nt or pb > 8 or fv + pv > nv or fi + pn > ni or pn % 3: raise ValueError('piece %d' % p)
-        if any(bones[k] >= nb + nf for k in range(pb)): raise ValueError('piece %d bone' % p)
+        if any(bones[k] >= nb + nf - nov for k in range(pb)): raise ValueError('piece %d bone' % p)
         P.append((tx, fv, pv, fi, pn, pb))
     vo = o; o += nv * (VTX_RIGID if flags & 1 else VTX)
     idx = struct.unpack_from('<%dH' % ni, f, o); o += ni * 2; o = (o + 3) & ~3
@@ -263,7 +268,7 @@ def check_model(f):
         if layer > 2: raise ValueError('layer')
         nk = struct.unpack_from('<%dI' % nf, f, o); o += 4 * nf
         o += 32 * sum(nk)
-        if ver == 7:
+        if ver >= 7:
             nw = le32(f, o); o += 4
             if nw > OWN_MORPHS: raise ValueError('animation %d: weight tracks' % a)
             wk = struct.unpack_from('<%dI' % nw, f, o); o += 4 * nw; o += 8 * sum(wk)
