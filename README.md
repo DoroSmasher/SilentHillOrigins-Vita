@@ -112,6 +112,20 @@ Models and textures live in GPU memory (CDRAM) from load time. Shaders are our o
 Applications get three of the Vita's four cores. CPU0 and CPU2 run the game's threads, CPU1 builds and submits each
 frame to the GPU, and the movie decoder and helper work share CPU2.
 
+## State of the code
+
+The port works, but much of the code still needs refactoring before it is pleasant to read or change:
+
+- Native code reads and writes the game's data by raw addresses and field offsets, not through named structures.
+- Comments often refer to internal build labels (`vrw210`, `fab44`, `P78`) and to notes that are not in this
+  repository.
+- Many experiments are still in the tree behind build switches that are off, and the old renderer (ngx/ngu) is still
+  compiled although the VRW driver replaced it.
+- Parts of the native code are attached to the generated game code by text patches (`vita_game/prepare_*.py`) instead
+  of plain C files.
+
+The cleanup goes step by step; each step is checked to compile to the same machine code.
+
 ## Repository layout
 
 | Path | Contents |
