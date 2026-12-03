@@ -1698,7 +1698,7 @@ static void sho_shc_store(uint64_t key,const SceGxmProgram *p){
         'scheduler_calls_emutls','pthread_startup_constructor_present']):
         raise RuntimeError('Thread support link audit failed: '+str(binary_audit))
     (OUT/f'tls-link-audit-{RELEASE}/audit.json').write_text(json.dumps(binary_audit,indent=2),encoding='utf-8')
-    stage('link + audit');run('vita-elf-create','-s',elf,velf);run('vita-make-fself','-s',velf,eboot)   # vrw244: safe again (vrw243 without -s changed nothing);stage('velf + fself')
+    stage('link + audit');run('vita-elf-create','-s',elf,velf);run('vita-make-fself',velf,eboot)   # unsafe: a safe eboot is refused ur0:data/libshacccg.suprx (rc 80010002) on a 3.60 player's console; vrw243 was unsafe too;stage('velf + fself')
     sfo=OUT/'param.sfo';run('vita-mksfoex','-s','TITLE_ID=SHONAT001','-s',f'APP_VER={VERSION}','Silent Hill Origins Native',sfo)
     # The small ZIP is for file replacement in an already installed app.
     # Do not offer it as a VPK that could replace/remove the installed assets.

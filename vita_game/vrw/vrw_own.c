@@ -788,3 +788,31 @@ void vrw_own_report(void){ VQ_SYNC();
                 (unsigned long long)s->n_drawn, (unsigned long long)s->n_skipped, (unsigned long long)s->n_shared, (unsigned long long)s->last_used, tx);
     }
 }
+
+/* 0.2.1 (diagnostic, auto-run tour): one row per tour point in run/points-ps2.csv (vrw_frame.c vrw_point_*);
+ * begin = 0 snapshots the counters, begin = 1 writes the point's differences and what is loaded now */
+static struct { uint64_t loaded, refused, evicted, drawn, skipped, wrong_skeleton, no_texture, no_slot, waiting, ff0, fu0, ff1, fu1; } OP;
+void vrw_own_point(FILE *f, int end, const char *row){ VQ_SYNC();
+    if (!end) {
+        OP.loaded = C.loaded; OP.refused = C.refused; OP.evicted = C.evicted; OP.drawn = C.drawn; OP.skipped = C.skipped;
+        OP.wrong_skeleton = C.wrong_skeleton; OP.no_texture = C.no_texture; OP.no_slot = C.no_slot; OP.waiting = C.waiting;
+        OP.ff0 = FT.frames[0]; OP.fu0 = FT.us[0]; OP.ff1 = FT.frames[1]; OP.fu1 = FT.us[1];
+        return;
+    }
+    if (!f) return;
+    unsigned loaded = 0; char models[160]; size_t ml = 0; models[0] = 0;
+    for (unsigned i = 0; i < OWN_SLOTS; i++) if (S[i].state == 1) {
+        loaded++; ml += (size_t)snprintf(models + ml, ml < sizeof models ? sizeof models - ml : 0u, "%s%u:%.2f", ml ? " " : "", (unsigned)S[i].model, S[i].bytes / 1048576.0);
+        if (ml >= sizeof models) ml = sizeof models - 1u;
+    }
+    const uint64_t f0 = FT.frames[0] - OP.ff0, f1 = FT.frames[1] - OP.ff1;
+    fprintf(f, "%s,%d,%d,%u,%.2f,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%.3f,%llu,%.3f,%llu,%s\n", row, own_mode, own_other_mode, loaded, loaded_bytes() / 1048576.0,
+            (unsigned long long)(C.loaded - OP.loaded), (unsigned long long)(C.refused - OP.refused), (unsigned long long)(C.evicted - OP.evicted),
+            (unsigned long long)(C.drawn - OP.drawn), (unsigned long long)(C.skipped - OP.skipped), (unsigned long long)(C.wrong_skeleton - OP.wrong_skeleton),
+            (unsigned long long)(C.no_texture - OP.no_texture), (unsigned long long)(C.no_slot - OP.no_slot), (unsigned long long)(C.waiting - OP.waiting),
+            f0 ? (FT.us[0] - OP.fu0) / 1000.0 / (double)f0 : 0.0, (unsigned long long)f0, f1 ? (FT.us[1] - OP.fu1) / 1000.0 / (double)f1 : 0.0, (unsigned long long)f1, models);
+}
+const char *vrw_own_point_header(void){
+    return "travis_mode,other_mode,models_loaded,models_mb,loads,refused,let_go,drawn,skipped,wrong_skeleton,no_texture,no_slot,waiting,"
+           "own_frame_ms,own_frames,game_frame_ms,game_frames,loaded_models(model:mb)";
+}

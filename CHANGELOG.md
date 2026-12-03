@@ -2,6 +2,20 @@
 
 Versions follow [Semantic Versioning](https://semver.org): `0.x` while the port is in development.
 
+## [0.2.1] - 2026-12-03
+
+### Fixed
+- The game stopped at start on some consoles: the shader compiler `ur0:data/libshacccg.suprx` was refused to the
+  app (error 80010002) though it was there. The app is now built as unsafe homebrew, as Beta 1 was. If the first
+  path still fails, the game tries `ur0:data/external/libshacccg.suprx`.
+- A crash when going from Town Central to Town Central Return: while a location changes, the textures of both stay
+  in video memory for a moment, about 34 MB, and the texture pool had 32 MB. The pool now has 38 MB, and a texture
+  that still does not fit goes into regular memory instead of failing.
+
+### Changed
+- `boot.log` of a release build now keeps the start of the game (graphics, the shader compiler and its path,
+  threads, sound) and any memory the game was refused, so a failed start can be read from it.
+
 ## [0.2.0] - 2026-12-01 (Beta 2)
 
 Everything since Beta 1 (0.1.0, 25 November).

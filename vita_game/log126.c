@@ -133,7 +133,11 @@ static int rel_keep(const char *s, size_t n) {
     /* rc3 log: the game probes files that are not there at every start (80010002, not found,
      * 70 lines): that is by design, only the other read failures go to the card */
     if (n >= 10 && !memcmp(s, "IO FAILURE", 10) && rel_has(s, n, "result=80010002")) return 0;
-    static const char *const start[] = {"SHO NATIVE", "LOG126 ", "REL ", "CLOCK requested", "CLOCK guest", "MEMORY ", "BOOT stage", "SAVE_SYSTEM", "SAVE_TIME serialize", "SAVE_TIME checksum",
+    /* any memory the game was refused (VRWB MEM ... result=failed) */
+    if (rel_has(s, n, "result=failed")) return 1;
+    /* the start: GXM, shader compiler, threads, audio; a start that stops is explained in the log */
+    static const char *const start[] = {"SHO NATIVE", "LOG126 ", "REL ", "CLOCK requested", "CLOCK guest", "MEMORY ", "BOOT", "SAVE_SYSTEM",
+        "VRWG BOOT", "VRWG PB", "VRWG COMPILER", "VRWG THREAD", "VRWG RINGS", "VRW PLATFORM", "VRW TEXPOOL", "THREAD183", "AUDIO native", "DEBUG ready", "SAVE_TIME serialize", "SAVE_TIME checksum",
         "MOVIE guest_open", "MOVIE SKIP", "MOVIE AT3P", "IO FAILURE", "MODULE SELF STOP", "DEBUG zone_request", "DEBUG cheat", "DEBUG give", "DEBUG menu",
         "GAMELOG 5 IGCTrigger[]: Starting"};
     for (unsigned k = 0; k < sizeof start / sizeof *start; k++) {

@@ -29,9 +29,19 @@ enum { T_NORMAL = 0, T_ZBUFFER = 1, T_CAMERA = 2, T_TEXTURE = 4, T_CAMERATEXTURE
 enum { DONTALLOCATE = 0x80 };                                                            /* RwRaster cFlags */
 
 /* ---- CDRAM: one pool, first fit, 256-byte units; frees wait 3 shown frames ---- */
-#define POOL_BYTES (32u << 20)   /* vrw195: 48 -> 32 MB (peak use over 62 logs 22 MB) so the mesh pool fits in CDRAM too; vrw231: 25 MB crashed Town (B40); vrw232: 32 again */
+#define POOL_BYTES (38u << 20)   /* vrw195: 48 -> 32 MB (peak use over 62 logs 22 MB) so the mesh pool fits in CDRAM too; vrw231: 25 MB crashed Town (B40); vrw232: 32 again;
+                                  * 0.2.x: 38 MB, the PS2 pack's textures share it (auto-run tour: Town Central 23 MB + the next zone refused at 32, the game's texdict loader crashed) */
+/* the spill pool: main memory the GPU reads, made at the first CDRAM refusal; a texture that does not fit
+ * in CDRAM goes there instead of failing (a failed texture crashes the game's texture dictionary loader).
+ * One offset space: CDRAM [0, POOL_BYTES), then a 256-byte gap that is never free (so no span joins the
+ * two), then the spill pool. PP(off) is the byte at an offset; a texture never crosses the gap. */
+#define SPILL_BYTES (16u << 20)
+#define SPILL_AT (POOL_BYTES + 256u)
 #define SPANS 8192u
-static uint8_t *pool; static int pool_failed;
+static uint8_t *pool, *spill; static int pool_failed, spill_failed;
+static uint64_t spill_textures;
+static uint64_t pt_peak, tr_peak, created_bytes;   /* 0.2.1 (tour points): the pool's peak since the point began; since the last point was written (the change of location and its load in it); the bytes of textures made */
+static inline uint8_t *PP(uint32_t off){ return off < POOL_BYTES ? pool + off : spill + (off - SPILL_AT); }
 typedef struct { uint32_t off, size; } span;
 static span free_spans[SPANS]; static unsigned nfree;
 static struct { uint32_t off, size; uint64_t frame; } later[SPANS]; static unsigned nlater;
@@ -73,8 +83,21 @@ static int64_t pool_get(uint32_t bytes){
         const uint32_t off = free_spans[i].off;
         free_spans[i].off += bytes; free_spans[i].size -= bytes;
         if (!free_spans[i].size) { memmove(free_spans + i, free_spans + i + 1, (nfree - i - 1) * sizeof *free_spans); nfree--; }
-        pool_used += bytes; if (pool_used > pool_peak) pool_peak = pool_used;
+        pool_used += bytes; if (pool_used > pool_peak) pool_peak = pool_used; if (pool_used > pt_peak) pt_peak = pool_used; if (pool_used > tr_peak) tr_peak = pool_used;
+        if (off >= SPILL_AT) spill_textures++;
         return off;
+    }
+    /* CDRAM is full: the spill pool, made now, once */
+    if (!spill && !spill_failed) {
+        vrwb_mem m;
+        if (vrwb_mem_alloc(&m, "vrw_textures_ram", SPILL_BYTES, VRWB_MEM_GPU_RW | VRWB_MEM_UNCACHED) && m.base) {
+            spill = m.base; pool_used += SPILL_BYTES; pool_put(SPILL_AT, SPILL_BYTES);   /* pool_put counts it as freed: net 0 */
+            fprintf(stderr, "VRW TEXPOOL spill RAM %u MB made: CDRAM full at used_mb=%.2f asked=%u frame=%llu\n",
+                    SPILL_BYTES >> 20, pool_used / 1048576.0, (unsigned)bytes, (unsigned long long)vrw_frames_shown());
+            return pool_get(bytes);
+        }
+        spill_failed = 1;
+        fprintf(stderr, "VRW TEXPOOL spill RAM failed\n");
     }
     pool_fail++;
     if (pool_fail <= 20u || pool_fail % 100u == 0u) {   /* vrw232 (diagnostic, B40): each refusal at once (the 300-frame report misses a load) */
@@ -186,11 +209,11 @@ static uint8_t tex_format(uint8_t fmt){
  * 1555. Worked out again after every change of the texels or the palette. */
 static int transparent_of(const texture *e){
     if (e->tex_off < 0) return 0;
-    if (e->pal_off >= 0) { const uint8_t *p = pool + e->pal_off; for (uint32_t i = 3; i < e->pal_bytes; i += 4u) if (p[i] < 255u) return 1; return 0; }
+    if (e->pal_off >= 0) { const uint8_t *p = PP(e->pal_off); for (uint32_t i = 3; i < e->pal_bytes; i += 4u) if (p[i] < 255u) return 1; return 0; }
     const uint8_t f = e->format & 0xFu;
     if (f != 5u && f != 3u && f != 1u) return 0;
     for (uint32_t y = 0; y < e->h; y++) {
-        const uint8_t *row = pool + e->tex_off + y * e->stride;
+        const uint8_t *row = PP(e->tex_off + y * e->stride);
         for (uint32_t x = 0; x < e->w; x++) {
             if (f == 5u) { if (row[4u * x + 3u] < 255u) return 1; }
             else { uint16_t v; memcpy(&v, row + 2u * x, 2); if (f == 3u ? (v >> 12) < 15u : !(v >> 15)) return 1; }
@@ -214,7 +237,7 @@ static int draw_copy(texture *e, const vrwb_image *img){
         if (off < 0) { C.swizzle_fail++; return 0; }
         e->sw_off = (uint32_t)off; e->sw_bytes = bytes;
     }
-    if (!vrwb_texture_copy(pool + e->sw_off, img, &e->tex)) { C.gxm_fail++; pool_release(e->sw_off, e->sw_bytes); e->sw_bytes = 0; return 0; }
+    if (!vrwb_texture_copy(PP(e->sw_off), img, &e->tex)) { C.gxm_fail++; pool_release(e->sw_off, e->sw_bytes); e->sw_bytes = 0; return 0; }
     C.swizzled++;
     return 1;
 }
@@ -226,7 +249,7 @@ static int gxm_texture(texture *e){
     /* sizes 2^n (width at least 8) with rows exactly ours: the draw copy, else the texels as they
      * are (counted apart from other sizes) */
     const int pot = e->w >= 8u && !(e->w & (e->w - 1u)) && e->h && !(e->h & (e->h - 1u)) && e->stride == vita_row(e->format, e->w);
-    const vrwb_image img = { .texels = pool + e->tex_off, .palette = e->pal_off >= 0 ? pool + e->pal_off : NULL,
+    const vrwb_image img = { .texels = PP(e->tex_off), .palette = e->pal_off >= 0 ? PP(e->pal_off) : NULL,
                              .w = e->w, .h = e->h, .stride = e->stride, .format = tex_format(e->format) };
     if (pot && draw_copy(e, &img)) { e->gxm_ok = 1; return 1; }   /* vrw22: the draw copy (no palette: its colours are in it) */
     if (!vrwb_texture_init(&e->tex, &img)) { C.gxm_fail++; return 0; }
@@ -282,14 +305,15 @@ static int vrw_raster_create_cpu_(vrw_id r, vrw_raster_fields *f, uint32_t creat
     uint32_t total = 0; for (uint32_t l = 0; l < e->levels; l++) total += vita_level_bytes(e, l);
     const int64_t o = pool_get(total);
     if (o < 0) { C.fails++; drop(e); return 0; }
-    e->tex_off = (int32_t)o; e->tex_bytes = total; memset(pool + o, 0, total);
+    e->tex_off = (int32_t)o; e->tex_bytes = total; memset(PP(o), 0, total);
     if (e->format & (F_PAL4 | F_PAL8)) {
         e->pal_bytes = e->format & F_PAL4 ? 16u * 4u : 256u * 4u;   /* RwRGBA entries */
         const int64_t p = pool_get(e->pal_bytes);
         if (p < 0) { C.fails++; drop(e); return 0; }
-        e->pal_off = (int32_t)p; memset(pool + p, 0, e->pal_bytes);
+        e->pal_off = (int32_t)p; memset(PP(p), 0, e->pal_bytes);
     }
     if (!gxm_texture(e)) { drop(e); return 0; }   /* a raster GXM cannot sample is not created */
+    created_bytes += total + e->pal_bytes;
     if (e->format & F_PAL4) C.pal4++; else if (e->format & F_PAL8) C.pal8++;
     if (f->type == T_CAMERATEXTURE) C.camtex++; else { C.textures++; C.by_fmt[e->format & 7u]++; }
     return 1;
@@ -377,8 +401,8 @@ uint32_t vrw_raster_locked_bytes(vrw_id r){ VQ_SYNC(); const texture *e = find(r
 void vrw_raster_lock_fill(vrw_id r, void *texels, void *palette){ VQ_SYNC();
     texture *e = find(r);
     if (!e || !e->locked) return;
-    if (texels && !e->lock_nofetch) memcpy(texels, pool + e->tex_off + vita_level_off(e, e->lock_level), e->lock_bytes);
-    if (palette && e->pal_off >= 0) memcpy(palette, pool + e->pal_off, e->pal_bytes);
+    if (texels && !e->lock_nofetch) memcpy(texels, PP(e->tex_off + vita_level_off(e, e->lock_level)), e->lock_bytes);
+    if (palette && e->pal_off >= 0) memcpy(palette, PP(e->pal_off), e->pal_bytes);
 }
 
 static int vrw_raster_unlock_cpu_(vrw_id r, const void *texels, const void *palette, vrw_raster_fields *restore, uint32_t *priv_clear);   /* vrw70: the driver's time on the game thread (vrw_cpu.h) */
@@ -396,8 +420,8 @@ static int vrw_raster_unlock_cpu_(vrw_id r, const void *texels, const void *pale
     if (e->image_newer) { texels = NULL; palette = NULL; }   /* RasterSetImage while locked: the image is newer than the lock buffer */
     if (e->lock_write && texels) {
         written(e);
-        memcpy(pool + e->tex_off + vita_level_off(e, e->lock_level), texels, e->lock_bytes);
-        if (palette && e->pal_off >= 0) memcpy(pool + e->pal_off, palette, e->pal_bytes);
+        memcpy(PP(e->tex_off + vita_level_off(e, e->lock_level)), texels, e->lock_bytes);
+        if (palette && e->pal_off >= 0) memcpy(PP(e->pal_off), palette, e->pal_bytes);
         if ((e->format & F_AUTOMIP) && e->levels > 1u) C.automip_skipped++;   /* counted: no mipmapped texture seen so far */
         gxm_texture(e);
     }
@@ -408,12 +432,12 @@ static int vrw_raster_unlock_cpu_(vrw_id r, const void *texels, const void *pale
 uint32_t vrw_raster_palette_bytes(vrw_id r){ VQ_SYNC(); texture *e = storage_of(find(r)); return e && e->pal_off >= 0 ? e->pal_bytes : 0u; }
 static void vrw_raster_palette_fill_cpu_(vrw_id r, void *palette);   /* vrw70: the driver's time on the game thread (vrw_cpu.h) */
 void vrw_raster_palette_fill(vrw_id r, void *palette){ VQ_SYNC(); VRW_CPU_T0(VRW_CPU_TEXTURE); const int tl_ = vrw_lock_take(&tex_lock); vrw_raster_palette_fill_cpu_(r, palette); vrw_lock_give(&tex_lock, tl_); VRW_CPU_T1(VRW_CPU_TEXTURE); }
-static void vrw_raster_palette_fill_cpu_(vrw_id r, void *palette){ vrw_tick(6); texture *e = storage_of(find(r)); C.pal_locks++; if (e && e->pal_off >= 0 && palette) memcpy(palette, pool + e->pal_off, e->pal_bytes); }
+static void vrw_raster_palette_fill_cpu_(vrw_id r, void *palette){ vrw_tick(6); texture *e = storage_of(find(r)); C.pal_locks++; if (e && e->pal_off >= 0 && palette) memcpy(palette, PP(e->pal_off), e->pal_bytes); }
 static void vrw_raster_palette_store_cpu_(vrw_id r, const void *palette);   /* vrw70: the driver's time on the game thread (vrw_cpu.h) */
 void vrw_raster_palette_store(vrw_id r, const void *palette){ VQ_SYNC(); VRW_CPU_T0(VRW_CPU_TEXTURE); const int tl_ = vrw_lock_take(&tex_lock); vrw_raster_palette_store_cpu_(r, palette); vrw_lock_give(&tex_lock, tl_); VRW_CPU_T1(VRW_CPU_TEXTURE); }
 static void vrw_raster_palette_store_cpu_(vrw_id r, const void *palette){ vrw_tick(7);
     texture *e = storage_of(find(r));
-    if (e && e->pal_off >= 0 && palette) { written(e); memcpy(pool + e->pal_off, palette, e->pal_bytes); gxm_texture(e); }
+    if (e && e->pal_off >= 0 && palette) { written(e); memcpy(PP(e->pal_off), palette, e->pal_bytes); gxm_texture(e); }
 }
 
 /* ---- pixels: RenderWare formats, red in the low bits (the layout of these textures) ---- */
@@ -476,12 +500,12 @@ static int vrw_raster_set_image_cpu_(vrw_id r, const vrw_image *img){ vrw_tick(1
     event("set", r, img, e->w, e->h, e->format);
     if (e->locked) { e->image_newer = 1; C.image_into_lock++; }
     written(e);
-    uint8_t *dst = pool + e->tex_off;
+    uint8_t *dst = PP(e->tex_off);
     const int pal_raster = (e->format & (F_PAL4 | F_PAL8)) != 0, pal_image = img->depth == 4u || img->depth == 8u;
     if (pal_raster) {
         if (!pal_image || (img->depth == 4u) != ((e->format & F_PAL4) != 0) || !img->palette) { C.image_fail++; return 0; }   /* no colour quantisation */
         for (uint32_t y = 0; y < e->h; y++) memcpy(dst + y * e->stride, img->pixels + y * img->stride, texel_row(e->format, e->w));
-        memcpy(pool + e->pal_off, img->palette, e->pal_bytes);
+        memcpy(PP(e->pal_off), img->palette, e->pal_bytes);
     } else {
         const uint32_t n = pixel_bytes(e->format), fmt = (uint32_t)(e->format & 0xFu) << 8;
         if (!n || (pal_image && !img->palette) || (!pal_image && img->depth != 32u)) { C.image_fail++; return 0; }
@@ -499,11 +523,11 @@ int vrw_image_get_raster(vrw_image *img, vrw_id r){ VQ_SYNC(); vrw_tick(12);
     texture *e = storage_of(find(r));
     if (!e || e->tex_off < 0 || !img->pixels || img->w < e->w || img->h < e->h) { C.image_fail++; event("get_fail", r, img, e ? e->w : 0u, e ? e->h : 0u, 0); return 0; }
     event("get", r, img, e->w, e->h, e->format);
-    const uint8_t *src = pool + e->tex_off;
+    const uint8_t *src = PP(e->tex_off);
     const int pal_raster = (e->format & (F_PAL4 | F_PAL8)) != 0;
     if (pal_raster && (img->depth == 8u || img->depth == 4u) && (img->depth == 4u) == ((e->format & F_PAL4) != 0) && img->palette) {
         for (uint32_t y = 0; y < e->h; y++) memcpy(img->pixels + y * img->stride, src + y * e->stride, texel_row(e->format, e->w));
-        memcpy(img->palette, pool + e->pal_off, e->pal_bytes);
+        memcpy(img->palette, PP(e->pal_off), e->pal_bytes);
     } else if (img->depth == 32u) {
         const uint32_t n = pixel_bytes(e->format), fmt = (uint32_t)(e->format & 0xFu) << 8;
         for (uint32_t y = 0; y < e->h; y++) for (uint32_t x = 0; x < e->w; x++) {
@@ -511,7 +535,7 @@ int vrw_image_get_raster(vrw_image *img, vrw_id r){ VQ_SYNC(); vrw_tick(12);
             if (pal_raster) {
                 const uint8_t *row = src + y * e->stride;
                 const uint32_t i = e->format & F_PAL8 ? row[x] : (x & 1u ? row[x >> 1] >> 4 : row[x >> 1] & 15u);
-                memcpy(c, pool + e->pal_off + 4u * i, 4);
+                memcpy(c, PP(e->pal_off + 4u * i), 4);
             } else if (!decode_pixel(c, read_pixel(src + y * e->stride + x * n, n), fmt)) { C.image_fail++; return 0; }
         }
     } else { C.image_fail++; return 0; }
@@ -557,7 +581,7 @@ static int texfile_load_(vrw_id r, const uint8_t *hdr, const uint8_t *palette, c
         const uint32_t frow = blocks ? (rowb + 15u) & ~15u : rowb;
         const uint32_t rows = blocks ? (fh + 7u) & ~7u : fh;
         if (!frow || off > texel_bytes || frow * rows > texel_bytes - off) { C.file_out_of_range++; return 0; }
-        uint8_t *dst = pool + e->tex_off + vita_level_off(e, k);
+        uint8_t *dst = PP(e->tex_off + vita_level_off(e, k));
         const uint8_t *src = texels + off;
         if (blocks) {   /* blocks of 16 bytes x 8 rows, block rows in order */
             const uint32_t bpr = frow / 16u;
@@ -567,7 +591,7 @@ static int texfile_load_(vrw_id r, const uint8_t *hdr, const uint8_t *palette, c
         } else for (uint32_t y = 0; y < fh; y++) memcpy(dst + y * drow, src + y * frow, n);
         if (off + frow * rows > end) end = off + frow * rows;
     }
-    if (palette && e->pal_off >= 0) memcpy(pool + e->pal_off, palette, e->pal_bytes);
+    if (palette && e->pal_off >= 0) memcpy(PP(e->pal_off), palette, e->pal_bytes);
     e->veg = (uint8_t)vrw_veg_kind_of_name((const char *)hdr + VRW_TEXFILE_HEADER + 8, 32u);   /* vrw95: the file's texture name */
     e->own = (uint16_t)vrw_own_kind_of_name((const char *)hdr + VRW_TEXFILE_HEADER + 8, 32u);   /* vrw105 */
     vrw_own_note_raster(r, e->own);   /* PS2 pack: the rigid meshes' quick test */
@@ -593,7 +617,7 @@ static int raster_from_jpeg_(vrw_id r, const uint8_t *file, uint32_t bytes){
     uint8_t *rgba = vrwb_jpeg_decode(file, bytes, &w, &h);
     if (!rgba || (uint32_t)w != e->w || (uint32_t)h != e->h) { if (rgba) vrwb_jpeg_free(rgba); C.jpeg_fail++; C.jpeg_why[rgba ? 3 : 2]++; event(rgba ? "jpeg_dims_fail" : "jpeg_decode_fail", r, NULL, (uint32_t)w, (uint32_t)h, 0); return 0; }
     written(e);
-    uint8_t *dst = pool + e->tex_off;
+    uint8_t *dst = PP(e->tex_off);
     for (uint32_t y = 0; y < e->h; y++) memcpy(dst + y * e->stride, rgba + (size_t)y * e->w * 4u, e->w * 4u);   /* RGBA: red in the low byte, as the 8888 texture */
     vrwb_jpeg_free(rgba);
     if (!gxm_texture(e)) { C.jpeg_fail++; C.jpeg_why[4]++; event("jpeg_gxm_fail", r, NULL, e->w, e->h, 0); return 0; }
@@ -695,6 +719,8 @@ void vrw_texture_report(void){ VQ_SYNC();
             (unsigned long long)C.automip_skipped, (unsigned long long)C.gxm_fail, (unsigned long long)C.pal4, (unsigned long long)C.pal8,
             (unsigned long long)C.by_fmt[0], (unsigned long long)C.by_fmt[1], (unsigned long long)C.by_fmt[2], (unsigned long long)C.by_fmt[3],
             (unsigned long long)C.by_fmt[4], (unsigned long long)C.by_fmt[5], (unsigned long long)C.by_fmt[6], (unsigned long long)C.by_fmt[7]);
+    if (spill) fprintf(stderr, "VRW TEXSPILL spill_mb=%u spill_textures=%llu (cdram_used_mb above counts both pools)\n",
+                       SPILL_BYTES >> 20, (unsigned long long)spill_textures);
     fprintf(stderr, "VRW SHOWN bound=%llu refused=%llu not_made=%llu drawn=%llu\n",
             (unsigned long long)SH.bound, (unsigned long long)SH.refused, (unsigned long long)SH.not_made, (unsigned long long)SH.drawn);
     fprintf(stderr, "VRW FILES files=%llu fail=%llu level_mismatch=%llu out_of_range=%llu blocks=%llu linear=%llu tail_bytes=%llu images_set=%llu images_got=%llu "
@@ -723,4 +749,62 @@ void vrw_tick(unsigned which){ VQ_SYNC();
     uint32_t d[22];
     for (unsigned k = 0; k < 22u; k++) { d[k] = ticks[k] - ticks_seen[k]; ticks_seen[k] = ticks[k]; }
     fprintf(stderr, "VRW CALLS t_ms=%llu create=%u destroy=%u sub=%u levels=%u lock=%u unlock=%u pal_fill=%u pal_store=%u rgb=%u pix=%u find=%u set_image=%u get_image=%u texfile=%u jpeg=%u no_op=%u cam_begin=%u cam_clear=%u cam_end=%u show=%u tex_size=%u tex_write=%u\n", (unsigned long long)(now / 1000u), d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15], d[16], d[17], d[18], d[19], d[20], d[21]);
+}
+
+/* 0.2.1 (diagnostic, auto-run tour): one row per tour point in run/points-texpool.csv and the point's 10 largest
+ * textures in run/points-textop.txt (vrw_frame.c vrw_point_*). Source by id: the PS2 pack's (vrw_own.c OWN_TEX_BASE,
+ * OWN_LEGACY_TEX), our vegetation's (vrw_veg.c), else the game's. end = 0 snapshots, end = 1 writes. */
+static struct { uint64_t fail, created, bytes, refused, fails; } TP;
+static const char *const fmt_name[8] = { "P4", "P8", "8888", "888", "565", "1555", "4444", "other" };
+static unsigned fmt_class(uint8_t f){
+    if (f & F_PAL4) return 0u;
+    if (f & F_PAL8) return 1u;
+    switch (f & 0xFu) { case 5: return 2u; case 6: return 3u; case 2: return 4u; case 1: return 5u; case 3: return 6u; default: return 7u; }
+}
+static unsigned src_of(vrw_id id){ return id >= 0xF0E00100u && id < 0xF0E12000u ? 1u : id >= 0xF0E00010u && id < 0xF0E00100u ? 2u : 0u; }   /* 0 game, 1 PS2, 2 vegetation */
+void vrw_texture_point(FILE *csv, FILE *top, int end, const char *row){ VQ_SYNC();
+    const int tl_ = vrw_lock_take(&tex_lock);
+    if (!end) {
+        pool_reclaim(); pt_peak = pool_used;
+        TP.fail = pool_fail; TP.created = C.created; TP.bytes = created_bytes; TP.refused = C.refused; TP.fails = C.fails;
+        vrw_lock_give(&tex_lock, tl_); return;
+    }
+    pool_reclaim();
+    uint64_t n_src[3] = {0}, b_src[3] = {0}, b_fmt[8] = {0}, in_cdram = 0, in_ram = 0, ram_n = 0;
+    struct { vrw_id id; uint32_t bytes, w, h; uint8_t fmt, src, ram; } tp[10]; unsigned ntp = 0;
+    for (unsigned i = 0; i < NT; i++) {
+        const texture *e = &T[i];
+        if (e->id < 2u || e->parent || e->tex_off < 0) continue;
+        const uint32_t b = e->tex_bytes + e->pal_bytes + e->sw_bytes; const unsigned sc = src_of(e->id), fc = fmt_class(e->format);
+        const int ram = (uint32_t)e->tex_off >= POOL_BYTES;
+        n_src[sc]++; b_src[sc] += b; b_fmt[fc] += b; if (ram) { in_ram += b; ram_n++; } else in_cdram += b;
+        unsigned k = ntp < 10u ? ntp++ : 10u;
+        if (k == 10u) { if (b <= tp[9].bytes) continue; k = 9u; }
+        while (k && tp[k - 1u].bytes < b) { tp[k] = tp[k - 1u]; k--; }
+        tp[k].id = e->id; tp[k].bytes = b; tp[k].w = e->w; tp[k].h = e->h; tp[k].fmt = (uint8_t)fc; tp[k].src = (uint8_t)sc; tp[k].ram = (uint8_t)ram;
+    }
+    uint32_t big = 0; for (unsigned i = 0; i < nfree; i++) if (free_spans[i].off < POOL_BYTES && free_spans[i].size > big) big = free_spans[i].size;
+    if (csv) {
+        fprintf(csv, "%s,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%llu,%llu,%.2f,%llu,%llu,%u,%llu,%.2f,%llu,%.2f,%llu,%.2f",
+                row, pool_used / 1048576.0, pt_peak / 1048576.0, tr_peak / 1048576.0, in_cdram / 1048576.0, in_ram / 1048576.0, spill != NULL, (unsigned long long)ram_n,
+                (unsigned long long)(pool_fail - TP.fail), big / 1048576.0, (unsigned long long)(C.created - TP.created), (unsigned long long)(C.refused - TP.refused + C.fails - TP.fails),
+                (unsigned)(nfree), (unsigned long long)n_src[0], b_src[0] / 1048576.0, (unsigned long long)n_src[1], b_src[1] / 1048576.0, (unsigned long long)n_src[2], b_src[2] / 1048576.0);
+        for (unsigned k = 0; k < 8u; k++) fprintf(csv, ",%.2f", b_fmt[k] / 1048576.0);
+        fprintf(csv, ",%.2f\n", (created_bytes - TP.bytes) / 1048576.0);
+    }
+    if (top) {
+        fprintf(top, "%s:", row);
+        for (unsigned k = 0; k < ntp; k++) {
+            const unsigned m = tp[k].src == 1u && tp[k].id >= 0xF0E10000u ? (unsigned)((tp[k].id - 0xF0E10000u) / 0x40u) : 0u;
+            fprintf(top, " %s%s%s%u %ux%u %s %.0fkb%s", k ? "|" : "", tp[k].src == 1u ? "PS2" : tp[k].src == 2u ? "veg" : "game", tp[k].src == 1u ? "_model" : "_id",
+                    tp[k].src == 1u ? m : (unsigned)tp[k].id, (unsigned)tp[k].w, (unsigned)tp[k].h, fmt_name[tp[k].fmt], tp[k].bytes / 1024.0, tp[k].ram ? " RAM" : "");
+        }
+        fprintf(top, "\n");
+    }
+    tr_peak = pool_used;   /* the next point's peak counts from here: its change of location and load included */
+    vrw_lock_give(&tex_lock, tl_);
+}
+const char *vrw_texture_point_header(void){
+    return "pool_used_mb,pool_peak_mb,peak_with_load_mb,in_cdram_mb,in_ram_mb,ram_pool_made,ram_textures,cdram_refusals,largest_free_cdram_mb,textures_made,textures_failed,"
+           "free_spans,game_n,game_mb,ps2_n,ps2_mb,veg_n,veg_mb,P4_mb,P8_mb,8888_mb,888_mb,565_mb,1555_mb,4444_mb,other_mb,made_mb";
 }

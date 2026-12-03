@@ -394,9 +394,11 @@ static int present_entry(SceSize args, void *argp){
 }
 
 /* ---- boot ---- */
+void sho_log_drain(void);   /* log126.c */
 static int refuse(const char *what, int rc){
     fprintf(stderr, "VRWG BOOT refused at %s rc=%08X (gpu_bytes=%llu cdram_bytes=%llu host_bytes=%llu kept)\n", what, (unsigned)rc,
             (unsigned long long)B.gpu_bytes, (unsigned long long)B.cdram_bytes, (unsigned long long)B.host_bytes);
+    sho_log_drain();   /* the game exits right after (vrw_present.inc): the line must reach the card first */
     return 0;
 }
 /* vrw171: the stacks of the threads made here (vrwb_backend_thread) */
@@ -526,7 +528,17 @@ int vrwg_boot(void){
     if ((rc = sceGxmShaderPatcherCreate(&pp, &B.patcher)) < 0) { B.patcher = NULL; return refuse("sceGxmShaderPatcherCreate", rc); }
 
     /* the run-time shader compiler */
-    if ((rc = sceKernelLoadStartModule("ur0:/data/libshacccg.suprx", 0, NULL, 0, NULL, NULL)) < 0) return refuse("load libshacccg.suprx", rc);
+    /* the standard place first, then ScePiglet's (the same order as vitaGL, gxm.c start_shader_compiler);
+     * every try is logged with its result */
+    {
+        static const char *const where[] = {"ur0:/data/libshacccg.suprx", "ur0:data/external/libshacccg.suprx"};
+        rc = -1;
+        for (unsigned k = 0; k < sizeof where / sizeof *where && rc < 0; k++) {
+            rc = sceKernelLoadStartModule(where[k], 0, NULL, 0, NULL, NULL);
+            fprintf(stderr, "VRWG COMPILER path=%s rc=%08X\n", where[k], (unsigned)rc);
+        }
+        if (rc < 0) return refuse("load libshacccg.suprx", rc);
+    }
     if ((rc = sceShaccCgSetDefaultAllocator(malloc, free)) < 0) return refuse("sceShaccCgSetDefaultAllocator", rc);
     if ((rc = sceKernelCreateLwMutex(&B.compile_mutex, "vrw_compile", 0, 0, NULL)) < 0) return refuse("compile mutex", rc);
     fprintf(stderr, "VRWG COMPILER %s\n", sceShaccCgGetVersionString());

@@ -33,6 +33,8 @@ typedef struct { uint8_t *base; uint32_t bytes; intptr_t handle; } vrwb_mem;
 /* 1 = done (`base` CPU-writable, `bytes` may be rounded up), 0 = refused (m untouched but base NULL) */
 int vrwb_mem_alloc(vrwb_mem *m, const char *name, uint32_t bytes, unsigned flags);
 void vrwb_mem_free(vrwb_mem *m);
+/* 0.2.1 (diagnostic, tour points): end = 0 snapshots, end = 1 writes one line per consumer to the open file (a FILE *) */
+void vrwb_mem_point(void *file, int end, const char *row);
 
 /* ---- textures ----
  * The core keeps the texels and palette (in memory from vrwb_mem_alloc) and describes them;

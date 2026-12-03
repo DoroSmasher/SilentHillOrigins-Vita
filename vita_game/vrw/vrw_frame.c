@@ -588,7 +588,38 @@ void vrw_cpu_frame(void){
  * the driver's slots are timed on every 16th call (vrw_cpu.h), the game code is what remains; clock_ms = the clock
  * reads of the sampled calls (~0.7 us each, 2 per sample). The render worker and the GPU: VRW POINTGPU, printed by the
  * worker on its next frame (vrw_backend.h vrw_point_req). */
+/* 0.2.1 (diagnostic, auto-run tour): per point, what the textures, the PS2 models and the memory consumers hold:
+ * run/points-texpool.csv, run/points-textop.txt, run/points-ps2.csv, run/points-mem.csv; joined to tour1-run.csv by
+ * zone and label (row = this file's own count of points) */
+void vrw_texture_point(FILE *csv, FILE *top, int end, const char *row);
+const char *vrw_texture_point_header(void);
+void vrw_own_point(FILE *f, int end, const char *row);
+const char *vrw_own_point_header(void);
+static unsigned ptl_rows;
+static FILE *ptl_file(const char *leaf, const char *header){
+    char path[96]; snprintf(path, sizeof path, "ux0:data/sho_native/run/%s", leaf);
+    FILE *t = fopen(path, "rb"); const int fresh = !t; if (t) fclose(t);
+    FILE *f = fopen(path, "ab");
+    if (f && fresh && header) fprintf(f, "%s\n", header);
+    return f;
+}
+static void ptl_snap(void){ vrw_texture_point(NULL, NULL, 0, NULL); vrw_own_point(NULL, 0, NULL); vrwb_mem_point(NULL, 0, NULL); }
+static void ptl_write(const char *label, unsigned zone){
+    char row[96]; size_t n = (size_t)snprintf(row, sizeof row, "%u,%u,", ptl_rows++, zone);
+    for (const char *l = label ? label : "?"; *l && n + 1u < sizeof row; l++) row[n++] = *l == ',' ? ';' : *l;
+    row[n] = 0;
+    char h[640];
+    snprintf(h, sizeof h, "row,zone,label,%s", vrw_texture_point_header());
+    FILE *c = ptl_file("points-texpool.csv", h), *t = ptl_file("points-textop.txt", NULL);
+    vrw_texture_point(c, t, 1, row);
+    if (c) fclose(c);
+    if (t) fclose(t);
+    snprintf(h, sizeof h, "row,zone,label,%s", vrw_own_point_header());
+    FILE *o = ptl_file("points-ps2.csv", h); vrw_own_point(o, 1, row); if (o) fclose(o);
+    FILE *m = ptl_file("points-mem.csv", "row,zone,label,consumer,cdram_mb,ram_mb,allocs,frees"); vrwb_mem_point(m, 1, row); if (m) fclose(m);
+}
 void vrw_point_begin(void){ VQ_SYNC();
+    ptl_snap();
     memset(&PT, 0, sizeof PT); PT.t0 = vrwb_time_us();
     memset(vrw_cpu_win_us, 0, sizeof vrw_cpu_win_us); memset(vrw_cpu_win_calls, 0, sizeof vrw_cpu_win_calls);
     pt_req = 1u;
@@ -616,4 +647,5 @@ void vrw_point_end(const char *label, unsigned zone){ VQ_SYNC();
         unsigned i = 0; const char *l = label ? label : "?"; while (i + 1u < sizeof pt_label && l[i]) { pt_label[i] = l[i]; i++; } pt_label[i] = 0;
     }
     pt_zone = (uint16_t)zone; pt_req = 2u;
+    ptl_write(label, zone);   /* 0.2.1 */
 }
