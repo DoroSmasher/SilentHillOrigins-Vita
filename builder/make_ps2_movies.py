@@ -7,10 +7,11 @@ the PMF gives, in display order. Sound, subtitles and timing stay the PSP movie'
   * exactly as many pictures as the PMF has video AUs, picture i = the PS2 picture shown at the same moment;
   * 960 x 544, H.264 Main, level 3.1, no B pictures, an AUD before every picture, every AU < 256 KiB (AU_SLOT).
 
-Sources: the player's own discs (PS2 Europe, PSP USA). The PS2 'W' movies (16:9, anamorphic 512 x 512 with bars)
-scaled to the full 960 x 544 frame give the PSP's framing (bars 20/272 on PSP = 40/544). PS2 is 25 fps, PSP 29.97:
+Sources: the player's own discs (PS2 Europe or USA, PSP USA). The PS2 'W' movies (16:9, anamorphic, with bars)
+scaled to the full 960 x 544 frame give the PSP's framing (bars 20/272 on PSP = 40/544). PS2 Europe is 25 fps, PSP 29.97:
 picture i of the PMF shows PS2 picture round(i * 25 * 1001/30000 + d(i)); d(i) per movie is in MOVIES below
 (measured offline with content matching, cut timing and brightness changes; see ANALYSIS in MANIFEST).
+PS2 USA is 29.97 fps too: its table is USA below.
 Those anchors hold only for the exact discs they were measured on, so the sources are checked by sha256.
 
 Only the standard library and ffmpeg/ffprobe (a build with libx264) are needed.
@@ -85,12 +86,44 @@ MOVIES = {
                    "b311a863df2bb262736d0e2acc97ccfd0a58dcc26f143566f91f558018835668",
                    [(0, 0.0), (1255, 1046.8792)]),
 }
+# The PS2 USA disc (SLUS-21731): the same paths, 29.97 pictures a second as on the PSP, most movies picture for picture.
+# name: (PS2 sha256, anchors). SCENE19, 20 and 21A have shots of another length, SCENE21B two pictures fewer.
+SAME = [(0, 0.0)]
+USA = {
+    "SCENE01":    ("fd85d0986b0f110947ab7e80e0d8c678460893096ed4c014dc71dc8f37d8d6c8", SAME),
+    "SCENE01FRE": ("ae357d467934f1670e6ebafe5bdae283d4933ab4e651407e25caf8673ecdfd04", SAME),
+    "SCENE01GER": ("9a06072d39641a2d576f1be8cd175a70b874d94453846693ec0284e772f30bbf", SAME),
+    "SCENE01ITA": ("48b41f7b0992bca7bd2f9b4e8e3d3355d8ef389c2f5a89b15780f2c9ab431126", SAME),
+    "SCENE01SPA": ("8451f8721cfede75746e586c69ef355af809d9341f7c06bf02987834002d263b", SAME),
+    "SCENE18":    ("527895f1c856387aed2b12a873c5022ca956b4f1a218541fa6e0d3e0e8210ef2", SAME),
+    "SCENE19":    ("c07e16fa0cfd188eeb48e2be743df945420402a440f53f20f8e84eca8d438b9f", [(0, 0.0), (2180, 2180.0), (2230, 2227.0)]),
+    "SCENE20":    ("0acf3b044e8fee0180b40eb21671844713cf4053ac6eece0ef93cf7e0f0a9ebf", [(0, 1.0), (850, 851.0), (1400, 1395.0)]),
+    "SCENE21A":   ("eacad532c9df96f4b226fa730d7f0289aafd6898a9cb423a109e22bc9b7537c7", [(0, 0.0), (2240, 2240.0), (2352, 2344.0)]),
+    "SCENE21B":   ("f5a8352bdc4704b5de79b7efee659bd807bef076112c174ff42484aa4f048a64", [(0, 0.0), (999, 999.0), (1000, 999.0), (1999, 1998.0), (2000, 1998.0)]),
+    "UFO_END":    ("3af4a58d49ed6a61def64bcebec03fbd80f4449cfcd11dac66d51559209cfb4d", SAME),
+    "BGMOVIE":    ("4c816643a577dc4e06f232e30eca474ae6697f23671a3070869e29365f7b4ba2", SAME),
+}
+# what SYSTEM.CNF names: (the disc, its pictures a second / the PSP's)
+DISCS = {b"SLES_551.47": ("Europe", R), b"SLUS_217.31": ("USA", 1.0)}
+
+
+def ps2_disc(iso):
+    """(the disc's name, pictures per PSP picture, {movie: spec as in MOVIES})"""
+    e = iso.find("SYSTEM.CNF")
+    iso.f.seek(e[1] * 2048); cnf = iso.f.read(e[2])
+    for mark, (disc, rate) in DISCS.items():
+        if mark in cnf:
+            if disc == "Europe": return disc, rate, MOVIES
+            return disc, rate, {n: s[:3] + (USA[n][0], s[4], USA[n][1]) for n, s in MOVIES.items()}
+    raise SystemExit(f"{iso.path}: not Silent Hill Origins for PS2, Europe (SLES-55147) or USA (SLUS-21731)")
+
+
 NOT_MADE = """PSP movies without an HD file (kept as on the PSP):
   CREDITSGOOD/BAD/UFO, BACK - the PS2 CRD*/BACK* pictures are laid out differently (picture band in the middle,
       PSP: picture on top, black below); not the same picture.
   GOMOVIE*                 - PS2 GOMOV* is a different 'game over' animation.
   SHO_GD/SHO_BAD/SHO_UFO   - PS2 STAT* is a different, shorter edit (12/12/10 s vs 24 s, other transitions).
-  SCENE01JAP, BGMOVIEJAP   - no Japanese movies on the PS2 Europe disc.
+  SCENE01JAP, BGMOVIEJAP   - no Japanese movies on the PS2 discs.
   KONAMI, CLIMAX, LEGAL, WARN*, RECC*, ENDMOVIE, ICON1 - logos / notices (PS2 LOGO* combines them differently).
   BGMOVIE                  - made only with --with-menu (menu loop; logo smaller on PS2)."""
 
@@ -187,8 +220,8 @@ def video_packets(ffprobe, path):
     return json.loads(out)["streams"][0]
 
 
-def build_map(anchors, n, n_src):
-    """PSP picture i -> PS2 picture: linear between anchors, slope R after the last, never going back"""
+def build_map(anchors, n, n_src, rate):
+    """PSP picture i -> PS2 picture: linear between anchors, slope rate after the last, never going back"""
     m, k, last = [], 0, -1
     for i in range(n):
         while k + 1 < len(anchors) and anchors[k + 1][0] <= i:
@@ -198,7 +231,7 @@ def build_map(anchors, n, n_src):
             i1, j1 = anchors[k + 1]
             j = j0 + (j1 - j0) * (i - i0) / (i1 - i0)
         else:
-            j = j0 + (i - i0) * R
+            j = j0 + (i - i0) * rate
         j = min(max(int(j + 0.5), 0), n_src - 1)
         j = max(j, last)
         m.append(j); last = j
@@ -260,7 +293,7 @@ def sha256(path):
 
 
 # ---------------------------------------------------------------- one movie
-def make_movie(name, spec, a, isos, ff, fp, work, dst_dir, log):
+def make_movie(name, spec, rate, a, isos, ff, fp, work, dst_dir, log):
     ps2_path, psp_path, group, sha_ps2, sha_psp, anchors = spec
     t0 = time.time()
     src2 = os.path.join(work, name + "_ps2.pss")
@@ -275,7 +308,7 @@ def make_movie(name, spec, a, isos, ff, fp, work, dst_dir, log):
             log.append("WARNING " + msg)
     i1 = video_packets(fp, src1); i2 = video_packets(fp, src2)
     n_psp, n_ps2 = int(i1["nb_read_packets"]), int(i2["nb_read_packets"])
-    fmap = build_map(anchors, n_psp, n_ps2)
+    fmap = build_map(anchors, n_psp, n_ps2, rate)
     out = os.path.join(dst_dir, name + ".h264")
     tmp = out + ".part"
     dec = [ff, "-v", "error", "-threads", "2", "-i", src2, "-map", "0:v:0", "-fps_mode", "passthrough",
@@ -361,21 +394,22 @@ def main():
     dst_dir = os.path.join(a.out, "ux0", "data", "sho_native", "movies_hd")
     work = os.path.join(a.out, "_work")
 
+    isos = (Iso(a.ps2_iso), Iso(a.psp_iso))
+    disc, rate, movies = ps2_disc(isos[0])
     print("PLAN")
-    print(f"  PS2 disc : {a.ps2_iso}\n  PSP disc : {a.psp_iso}\n  ffmpeg   : {ff}\n  output   : {dst_dir}")
+    print(f"  PS2 disc : {a.ps2_iso} ({disc})\n  PSP disc : {a.psp_iso}\n  ffmpeg   : {ff}\n  output   : {dst_dir}")
     print(f"  encoder  : libx264 Main L3.1 crf {a.crf} preset slow {X264}, 960x544, 30000/1001, "
           f"BelowNormal, {a.threads} threads, one movie at a time")
     for n in names:
-        s = MOVIES[n]
+        s = movies[n]
         print(f"  {n:11s} <- PS2 {s[0]:22s} (PSP {s[1].split('/')[-1]}, {len(s[5])} timing anchors)")
     print(NOT_MADE)
     if a.plan:
         return
-    isos = (Iso(a.ps2_iso), Iso(a.psp_iso))
     os.makedirs(dst_dir, exist_ok=True); os.makedirs(work, exist_ok=True)
     results, log = [], []
     for n in names:
-        results.append(make_movie(n, MOVIES[n], a, isos, ff, fp, work, dst_dir, log))
+        results.append(make_movie(n, movies[n], rate, a, isos, ff, fp, work, dst_dir, log))
     if not a.keep_work:
         shutil.rmtree(work, ignore_errors=True)
     total = sum(r["size"] for r in results)
@@ -383,14 +417,14 @@ def main():
     with open(os.path.join(a.out, "MANIFEST.txt"), "w", encoding="utf-8") as m:
         m.write("SH Origins Vita port - PS2 movies in HD (movies_hd)\n")
         m.write(f"made {time.strftime('%Y-%m-%d %H:%M:%S')} by make_ps2_movies.py\n{ver}\n")
-        m.write(f"PS2 disc: {os.path.basename(a.ps2_iso)}\nPSP disc: {os.path.basename(a.psp_iso)}\n")
+        m.write(f"PS2 disc: {os.path.basename(a.ps2_iso)} ({disc})\nPSP disc: {os.path.basename(a.psp_iso)}\n")
         m.write(f"crf {a.crf}; total {total} bytes ({total / 1e6:.1f} MB) in {len(results)} files\n")
         m.write("copy ux0/data/sho_native/movies_hd/*.h264 to the Vita's ux0:data/sho_native/movies_hd/\n\n")
         for l in log:
             m.write(l + "\n")
         for r in results:
             m.write(f"== {r['name']}.h264  [{'OK' if r['ok'] else 'CHECK FAILED'}]\n")
-            m.write(f"  source PS2 {r['ps2']} sha256 {r['ps2_sha256']} ({r['ps2_pictures']} pictures, 25 fps)\n")
+            m.write(f"  source PS2 {r['ps2']} sha256 {r['ps2_sha256']} ({r['ps2_pictures']} pictures)\n")
             m.write(f"  timing PSP {r['psp']} sha256 {r['psp_sha256']} ({r['psp_pictures']} video AUs, 30000/1001)\n")
             m.write(f"  output {r['out_pictures']} pictures, {r['auds']} AUDs, max AU {r['max_au']} B (< {AU_SLOT}), "
                     f"{r['profile']}, NAL types {r['nal_types']}\n")

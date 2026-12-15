@@ -2,6 +2,22 @@
 
 Versions follow [Semantic Versioning](https://semver.org): `0.x` while the port is in development.
 
+## [0.3.0] - 2026-12-15
+
+### Fixed
+- **Animations really move at 60 frames a second.** The picture was shown 60 times a second, but every frame moved the
+  characters by a slightly different amount of time, so motion looked jerky even with the counter at 60. The game's
+  step now follows the screen. The game also no longer runs about 3% too fast.
+- A frame could reach the screen late when the sound was being mixed at that moment.
+- Travis's shadow is redrawn every frame (it was every second frame, every fourth in a fight).
+
+### Added
+- The builder takes the USA PS2 disc (SLUS-21731) as well as the European one. The models come out identical; the HD
+  movies are smoother from it: 30 pictures a second, as on the PSP, instead of 25.
+- The builder accepts modified USA images (ULUS10285), fan translations for example. Changed files and texts build as
+  usual. If the game's code was changed, the builder warns first: such a build may not work. `boot.log` names a
+  modified image. Experimental: of the translations, only the Russian one has been tested so far.
+
 ## [0.2.1] - 2026-12-03
 
 ### Fixed

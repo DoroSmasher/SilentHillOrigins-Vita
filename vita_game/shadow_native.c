@@ -137,15 +137,11 @@ void psp_func_0886C8A0(void){
         if (sh_r32(o + O_SLOT) == 0u) player = o;
         else if (s > top) { top = s; best = o; }
     }
-    /* vrw190: at most one silhouette a frame, as the game (0886C8A0 redraws one). vrw189b fights: the player's and a
-     * monster's every frame = +0.8 ms of game thread (0886C8A0 incl 1.25 -> 2.07 ms/frame). With both waiting they now
-     * take turns (each 30 times a second at 60 FPS; the PSP at 30 FPS gave each 15); the player alone still every frame. */
-    /* vrw258 (B23): 30 silhouettes a second, as the PSP's 0886C8A0 at its 30 FPS (one a frame):
-     * at our 60 FPS every second frame redraws, the other keeps the cells as they are (the quads still drawn) */
-    static unsigned sh_half;
-    if (sh_half++ & 1u) { sh_skipped++; sh_cost_report(); return; }
+    /* The player's silhouette is redrawn every frame: at half the rate its steps show next to a smooth animation. The
+     * others take one redraw every second frame when the player has one too (both every frame cost +0.8 ms of the game
+     * thread in fights), every frame when the player has none. */
     static unsigned sh_turn;
-    if (player && best) { if (sh_turn++ & 1u) player = 0; else best = 0; }
+    if (player && best && (sh_turn++ & 1u)) { best = 0; sh_skipped++; }
     const uint64_t t0 = sceKernelGetProcessTimeWide();
     if (player) { sh_redraw(player, 1); sh_player++; }
     const uint64_t t1 = sceKernelGetProcessTimeWide();

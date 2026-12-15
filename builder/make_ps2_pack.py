@@ -1,6 +1,6 @@
 """Builder option: models from the PS2 version -> one pack, ps2pack.bin (replaces travis.bin).
 
-    python builder/make_ps2_pack.py --psp-iso <PSP USA ULUS10285 .iso> --ps2-iso <PS2 Europe SLES-55147 .iso>
+    python builder/make_ps2_pack.py --psp-iso <PSP USA ULUS10285 .iso> --ps2-iso <PS2 Europe SLES-55147 or USA SLUS-21731 .iso>
                                     --work <folder> --out <ps2pack.bin> [--groups travis,monsters,cutscene]
                                     [--only <package>[,..]] [--no-cutscenes]
 --groups (default all three): travis = PS2 Travis and weapons (his costumes, Travis with Alessa, the weapons),
@@ -8,7 +8,7 @@ monsters = the enemies, cutscene = the cutscene characters (Lisa, Dahlia, Alessa
 ps2_pack/igc.py; ps2_pack/batch.py GROUPS). A model not in the pack stays the game's PSP model.
 
 The Vita reads ux0:data/sho_native/ps2/ps2pack.bin (vrw_own.c); a model it does not find there: the game's PSP model.
-Supported PS2 image: the European release SLES-55147 only. Standard library only (no numpy, no Pillow): the archives
+Supported PS2 images: Europe SLES-55147 and USA SLUS-21731. Standard library only (no numpy, no Pillow): the archives
 are read in place from both images, nothing of the game is written except the pack and the report under --work.
 Models: ps2_pack/batch.py. Per model: ps2_pack/model.py (mesh, skin, bone ids to the PSP skeleton), ps2tex.py
 (textures, paletted), anim.py (the extra bones' animations), pack.py (the format)."""
@@ -186,7 +186,7 @@ def main():
         fail('--groups: one or more of %s' % ', '.join(batch.GROUPS))
     W = Path(a.work).resolve(); W.mkdir(parents=True, exist_ok=True)
     if not isoread.ps2_disc_ok(a.ps2_iso):
-        fail('the PS2 image must be the European Silent Hill Origins, SLES-55147 (SYSTEM.CNF names SLES_551.47).')
+        fail('the PS2 image must be Silent Hill Origins, Europe (SLES-55147) or USA (SLUS-21731).')
     psp_sh = isoread.Archive(a.psp_iso, '/PSP_GAME/USRDIR/SH.ARC'); ps2_sh = isoread.Archive(a.ps2_iso, 'SH.ARC')
     todo = [e for e in batch.BATCH1 if batch.group(e) in groups and (not a.only or e['package'] in a.only.split(','))]
     if not todo: fail('no model in the groups %s' % ','.join(groups))

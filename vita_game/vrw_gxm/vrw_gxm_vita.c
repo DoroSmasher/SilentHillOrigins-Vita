@@ -56,6 +56,9 @@
 #define VRWG_CACHE_DIR "ux0:data/sho_native/shcache"
 #define VRWG_CACHE_MAGIC 0x31434853u
 #define VRWG_PRIORITY 0x10000100
+/* The display thread shares CPU2 with the sound mixer (0x60, about 6 ms of work every 21 ms). Below it, a vblank inside a
+ * sound block woke it 3-4 ms late and the next frame started late. It only waits and flips, so it goes first. */
+#define DISPLAY_PRIORITY 0x50
 
 typedef struct {
     vrwb_mem mem;
@@ -321,6 +324,9 @@ static int render_entry(SceSize args, void *argp){
     }
     return 0;
 }
+/* vblanks the pictures stayed on the screen beyond their first one, since boot (the game's step: stage_diag.c) */
+static int32_t repeated_vblanks;
+int32_t vrwg_repeated_vblanks(void){ return __atomic_load_n(&repeated_vblanks, __ATOMIC_RELAXED); }
 static int present_entry(SceSize args, void *argp){
     (void)args; (void)argp;
     unsigned front = 0;   /* slot 0 is the status screen's: on the screen until the first flip */
@@ -383,6 +389,7 @@ static int present_entry(SceSize args, void *argp){
             if (P.last_flip_us) {
                 const uint32_t v = (uint32_t)((now - P.last_flip_us + 8341u) / 16683u);
                 __atomic_fetch_add(&P.iv[v < 3u ? v : 3u], 1u, __ATOMIC_RELAXED);
+                __atomic_fetch_add(&repeated_vblanks, (int32_t)v - 1, __ATOMIC_RELAXED);
             }
             P.last_flip_us = now;
         }
@@ -573,6 +580,8 @@ int vrwg_boot(void){
     B.cur = 1;   /* slot 0 holds the status screen until the first flip */
     B.present_thread = make_thread("vrw_present", present_entry, 64u * 1024u, SCE_KERNEL_CPU_MASK_USER_2);
     if (B.present_thread < 0) return refuse("display thread", B.present_thread);
+    const int raised = sceKernelChangeThreadPriority(B.present_thread, DISPLAY_PRIORITY);
+    if (raised < 0) fprintf(stderr, "VRWG DISPLAY priority not raised %08X\n", (unsigned)raised);
     B.render_thread = make_thread("vrw_render", render_entry, 512u * 1024u, SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2);   /* vrw184: back on CPU1+2 (vrw183d: on CPU2 alone next to audio the GPU waited 2-3 ms a frame for work) */
     if (B.render_thread < 0) return refuse("render thread", B.render_thread);
 

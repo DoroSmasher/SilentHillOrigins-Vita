@@ -13,10 +13,11 @@ import argparse, hashlib, json, re, subprocess, sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'research'))
 from relocate_prx import relocate
-from inspect_origins_assets import iso_files
+from sho_builder import game_program
 
 RECOMP = ROOT / 'repo/tools/allegrexrecomp'
 CORE = ['decode.c', 'container.c', 'analyze.c', 'emit.c', 'keys.c',
@@ -46,11 +47,7 @@ def tools(cc, work):
 
 
 def boot_bin(iso, dst):
-    with open(iso, 'rb') as f:
-        e = next(x for x in iso_files(f) if x['path'].upper() == '/PSP_GAME/SYSDIR/BOOT.BIN')
-        f.seek(e['offset'])
-        data = f.read(e['size'])
-    dst.write_bytes(data)
+    dst.write_bytes(game_program(iso)[0])
     return dst
 
 

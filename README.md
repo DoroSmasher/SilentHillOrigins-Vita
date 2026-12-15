@@ -25,7 +25,7 @@ The port is made by **DoroSmasher**. The code was written with AI: **Claude Opus
   filter. Extra Options is open from the start; its original rows still unlock as in the original game.
 - **Hardware movie decoding.** Story movies are decoded by the Vita's H.264 hardware decoder straight from the game's
   own movie files. Music and movie sound (ATRAC3 / ATRAC3plus) are decoded on the Vita.
-- **PS2 extras** from your own PS2 copy (Europe, SLES-55147), each optional, ticked in the build window:
+- **PS2 extras** from your own PS2 copy (USA, SLUS-21731, or Europe, SLES-55147), each optional, ticked in the build window:
   - *Travis and weapons:* every costume, Travis carrying Alessa, the guns and the hand weapons, up to twice the
     triangles and 256×256 textures (Travis: 4442 triangles instead of 2133, with animated fingers and face);
   - *monsters:* the nurses, Momma, the straight jackets, Flauros, Ariel, the Butcher, Caliban, Carrion Mother,
@@ -55,7 +55,8 @@ The easy way (Windows 10 or 11, internet, about 1 GB for the tools and a few GB 
 
 1. On this page: **Code → Download ZIP**. Unpack it to a folder with a short path, for example `C:\SHO`.
 2. Put your image of the game (PSP, USA, ULUS10285, `.iso`) into that folder, next to `BUILD.bat`.
-   Optional: the PS2 image (Europe, SLES-55147, `.iso`), and `livearea_art.zip` from the
+   A translated or patched image of this version can be used too, with no guarantee that it works.
+   Optional: the PS2 image (USA, SLUS-21731, or Europe, SLES-55147, `.iso`), and `livearea_art.zip` from the
    [release page](../../releases) for the LiveArea pictures.
 3. Double-click `BUILD.bat`. A window opens: it finds the images in the folder (or choose them), and with the PS2
    image you tick what to take from the PS2 version: Travis and weapons, monsters, cutscene characters, HD movies.
@@ -76,14 +77,15 @@ python builder/sho_builder.py --iso "<ULUS10285>.iso" --work <empty folder> --zi
 
 The builder:
 
-1. checks the image (disc ID and the SHA-256 of the game's program);
+1. checks the image: the disc ID, and whether the game's program is the original one (changed code needs
+   `--allow-modified`);
 2. recompiles the game's program into C (`builder/make_game_code.py`);
 3. reads the movie table from the image (`builder/make_movie_table.py`);
 4. reads the debug menu's zone tables from the image (`extract_debug_zones.py`);
 5. builds the Vita executable and package (`vita_game/build.py`);
 6. puts the result in `<work>/FOR_VITA`.
 
-A build takes about 10 minutes. Add `--ps2-iso <SLES-55147 image>` to also build the PS2 models
+A build takes about 10 minutes. Add `--ps2-iso <SLUS-21731 or SLES-55147 image>` to also build the PS2 models
 (`ux0:data/sho_native/ps2/ps2pack.bin`, standard library only).
 
 The LiveArea pictures come as a separate archive, `livearea_art.zip`, on the release page. Put it in the repository
@@ -94,7 +96,7 @@ The PS2 movies (the window's "PS2 movies in HD" box) are made by their own tool 
 [FFmpeg](https://ffmpeg.org) with libx264):
 
 ```
-python builder/make_ps2_movies.py --ps2-iso "<SLES-55147>.iso" --psp-iso "<ULUS10285>.iso" --out <folder> [--plan]
+python builder/make_ps2_movies.py --ps2-iso "<SLUS-21731 or SLES-55147>.iso" --psp-iso "<ULUS10285>.iso" --out <folder> [--plan]
 ```
 
 It prints its plan, checks both images, converts every story movie to the PSP movie's exact picture count and

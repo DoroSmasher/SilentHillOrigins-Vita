@@ -9,7 +9,7 @@ Steps (each prints one line; a failure stops with a plain message):
  4. the debug menu's zone tables from the image's SH.ARC (extract_debug_zones.py)
  5. the build (vita_game/build.py) in builder mode: no dev gates, no p278 base, inputs from steps 2-4
  6. FOR_VITA: SilentHillOrigins.vpk (eboot.bin, boot.elf, shaders, LiveArea) + ux0/data/sho_native/game.iso
-Option --ps2-iso <PS2 Europe SLES-55147 image>: models from the PS2 version (Travis and his costumes, Travis with
+Option --ps2-iso <PS2 Europe SLES-55147 or USA SLUS-21731 image>: models from the PS2 version (Travis and his costumes, Travis with
 Alessa, the nurses, Momma, the straight jackets, Flauros, Ariel, the guns and some hand weapons: meshes, textures,
 Travis's fingers and face) as ux0/data/sho_native/ps2/ps2pack.bin (make_ps2_pack.py, standard library only).
 Without it: the PSP models. Option --ps2 <groups> (default travis,monsters,cutscene): which PS2 models, travis = PS2
@@ -30,7 +30,12 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / 'research'))
 from inspect_origins_assets import iso_files
 
-BOOT_BIN_SHA256 = '0803dbfc05cdf9e46530e1dcc42d2e2430eee5ffa2f23ffe02abc1c8f5fe7006'   # clean ULUS10285 /PSP_GAME/SYSDIR/BOOT.BIN
+# the clean ULUS10285 disc: its program (/PSP_GAME/SYSDIR/BOOT.BIN), that program's code alone (code_id) and its archive
+BOOT_BIN_SHA256 = '0803dbfc05cdf9e46530e1dcc42d2e2430eee5ffa2f23ffe02abc1c8f5fe7006'
+BOOT_CODE_ID = '8b32e021737498cc6ae06292708028387e6b74e4ba862e49b9cecbf9b6b825eb'
+SH_ARC_SHA256 = 'f90fa05c6974a3a46f741f3478a49b239dd61bb8389fcf7bdd0d33f880d1ebdb'
+ELF_MAGIC = b'\x7fELF'
+PROGRAM_DATA = ('.rodata', '.data', '.linkonce.d')   # texts, tables, pointers to them: a translation may change these
 ENV = HERE / 'release_env.json'   # the build switches of the release (taken from the device-checked profile)
 
 
@@ -58,6 +63,38 @@ def read_file(iso, path):
         e = next((x for x in iso_files(f) if x['path'].upper() == path), None)
         if not e: return None
         f.seek(e['offset']); return f.read(e['size'])
+
+
+def code_id(elf):
+    """A hash of everything in the program but the contents of its data sections: the same number = the same code at the
+    same addresses, whatever texts it holds. None = not a program with section headers."""
+    try:
+        shoff, = struct.unpack_from('<I', elf, 32)
+        phoff, = struct.unpack_from('<I', elf, 28)
+        phsize, phnum, shsize, shnum, names = struct.unpack_from('<5H', elf, 42)
+        sections = [struct.unpack_from('<10I', elf, shoff + i * shsize) for i in range(shnum)]
+        h = hashlib.sha256(elf[24:28] + elf[phoff:phoff + phsize * phnum])
+        for name, kind, flags, addr, offset, size, *_ in sections:
+            at = sections[names][4] + name
+            label = elf[at:elf.index(b'\0', at)].decode('latin1')
+            h.update(('%s %x %x %x %x %x\n' % (label, kind, flags, addr, offset, size)).encode())
+            if label not in PROGRAM_DATA and kind != 8: h.update(elf[offset:offset + size])   # 8: no bytes in the file
+        return h.hexdigest()
+    except (struct.error, IndexError, ValueError):
+        return None
+
+
+def game_program(iso):
+    """(the program, what differs from the clean USA disc): None = nothing, 'data' = only texts and tables, 'code' = the
+    code too. The program is None when the image holds no readable one. A disc carries it twice: EBOOT.BIN is what the PSP
+    runs, encrypted on the clean disc, with BOOT.BIN the same program in the open; an image with a decrypted EBOOT.BIN has
+    its changes there."""
+    for name in ('EBOOT.BIN', 'BOOT.BIN'):
+        program = read_file(iso, '/PSP_GAME/SYSDIR/' + name)
+        if program and program[:4] == ELF_MAGIC: break
+    else: return None, None
+    if hashlib.sha256(program).hexdigest() == BOOT_BIN_SHA256: return program, None
+    return program, 'data' if code_id(program) == BOOT_CODE_ID else 'code'
 
 
 def extract_file(iso, path, dst):
@@ -143,8 +180,10 @@ def main():
     ap.add_argument('--audit', help='ours: write every file of the tree the build reads to this file (SHO_AUDIT_ROOT_READS)')
     ap.add_argument('--sdk', default=os.environ.get('VITASDK', str(ROOT / 'tools/vita-native/vitasdk')))
     ap.add_argument('--label', default='vrw283')
+    ap.add_argument('--allow-modified', action='store_true', help='build from a USA image whose game code was changed'
+                    ' (some translations and patches): the result may not work')
     ap.add_argument('--internal', action='store_true', help='our internal build: every log line, the full debug menu')
-    ap.add_argument('--ps2-iso', help='optional: the PS2 version, Europe SLES-55147 only: models from the PS2 version')
+    ap.add_argument('--ps2-iso', help='optional: the PS2 version (Europe SLES-55147 or USA SLUS-21731): models from the PS2 version')
     ap.add_argument('--ps2-python', default=sys.executable, help='the Python for --ps2-iso (no extra modules needed)')
     ap.add_argument('--ps2', default='travis,monsters,cutscene', help='with --ps2-iso: travis (PS2 Travis and weapons),'
                     ' monsters (PS2 monsters), cutscene (PS2 cutscene characters), or several: travis,monsters,cutscene')
@@ -173,13 +212,15 @@ def main():
     if not sfo: fail('this is not a PSP game image (no /PSP_GAME/PARAM.SFO). Use an .iso of the UMD (not .cso).')
     disc = sfo_disc_id(sfo)
     if disc != 'ULUS10285': fail('this image is %s; only the USA version ULUS10285 is supported.' % disc)
-    # our prebuilt code is made for exactly one game executable: the clean USA disc's BOOT.BIN (a patched or
-    # translated image, e.g. a fan translation, has another one and would not fit)
-    boot = read_file(iso, '/PSP_GAME/SYSDIR/BOOT.BIN')
-    if not boot or hashlib.sha256(boot).hexdigest() != BOOT_BIN_SHA256:
-        fail('this image is ULUS10285 but its game program (BOOT.BIN) is not the original one: the image is modified\n'
-             '(a translation or a patch?). Use a clean dump of the USA UMD.')
+    # our code replaces functions of the USA program by address: a changed text is fine, changed code may not fit
+    program, changed = game_program(iso)
+    if not program: fail('this image has no readable game program (BOOT.BIN is missing and EBOOT.BIN is encrypted).')
+    if changed == 'code' and not a.allow_modified:
+        fail("the code of this image's game program is not the original one (a translation or a patch). It may not build or\n"
+             'may not work. To try anyway, add --allow-modified.')
     print('      ULUS10285, %.1f MB' % (iso.stat().st_size / 1e6), flush=True)
+    if changed == 'data': print('      a modified image: other texts or tables in the game program, the same code', flush=True)
+    if changed == 'code': print('      WARNING: a modified image, the game code is changed: it may not work', flush=True)
 
     step(2, "making the game's code from the image (several minutes)")
     game = work / 'game'
@@ -196,6 +237,7 @@ def main():
     if not extract_file(iso, '/PSP_GAME/USRDIR/SH.ARC', arc): fail('the image has no SH.ARC')
     zones = work / 'zones'   # the tables stay in the work folder, never in our source tree
     run([*script(ROOT / 'extract_debug_zones.py'), str(arc), '--out', str(zones)], logs / 'zones.log')
+    with open(arc, 'rb') as f: files_changed = hashlib.file_digest(f, 'sha256').hexdigest() != SH_ARC_SHA256
     arc.unlink()
 
     step(5, 'building (the longest step: 10-40 minutes)')
@@ -207,6 +249,8 @@ def main():
                 'SHO_GAME_CODE': str(game), 'SHO_GAME_ISO': str(iso), 'SHO_BOOT_ELF': str(game / 'inputs/BOOT.fixed.elf'),
                 'SHO_MOVIE_TABLE': str(table), 'SHO_VITASDK': str(Path(a.sdk).resolve()), 'SHO_DEBUG_ZONES': str(zones),
                 'SHO_JOBS': str(max(1, min(16, (os.cpu_count() or 4) - 1)))})
+    differs = (['files'] if files_changed else []) + (['program ' + changed] if changed else [])
+    if differs: env['SHO_IMAGE_CHANGED'] = ', '.join(differs)   # named in boot.log, for bug reports
     if a.pack: env['SHO_PLAYER_PACK'] = str(Path(a.pack).resolve())   # build.py: the game's code only, our objects prebuilt
     if a.audit: env['SHO_AUDIT_ROOT_READS'] = str(Path(a.audit).resolve())
     art = Path(a.art).resolve() if a.art else ROOT / 'livearea_art.zip'
@@ -236,13 +280,13 @@ def main():
         '3. Start the game from its LiveArea bubble.\n'
         'An update later is only a new SilentHillOrigins.vpk; game.iso stays where it is.\n'
         '\nImages: the PSP game, USA, ULUS10285, as .iso (not .cso). Optional, for models from the PS2 version:\n'
-        'the PS2 game, Europe, SLES-55147, as .iso. No other version works.\n'
+        'the PS2 game, Europe (SLES-55147) or USA (SLUS-21731), as .iso. No other version works.\n'
         '\nA bug or a crash? Send these files from the Vita:\n'
         '  ux0:data/sho_native/boot.log, boot.1.log, boot.2.log (this run and the two before it)\n'
         '  and, after a crash, the newest .psp2dmp file in ux0:data/ (the console writes it itself).\n'
         'The logs hold the game version, the firmware, the places you went, the frame rate once a minute and\n'
         'the errors; nothing about you (no account, no network address, no name).\n', encoding='utf-8')
-    if a.ps2_iso:   # optional: models from the PS2 version (Europe SLES-55147 only)
+    if a.ps2_iso:   # optional: models from the PS2 version (Europe or USA)
         print('      models from the PS2 version: %s (a minute)' % ' + '.join(
             {'travis': 'Travis and weapons', 'monsters': 'monsters', 'cutscene': 'cutscene characters'}[g] for g in ps2_groups), flush=True)
         run([a.ps2_python] + script(HERE / 'make_ps2_pack.py')[1:] + ['--psp-iso', str(iso), '--ps2-iso', a.ps2_iso,

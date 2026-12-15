@@ -125,6 +125,40 @@ void sho_stage_rows_report(FILE *out){
 #include "split/scene_world.h"
 #include "split/scene_objects.h"
 #include "p0_rw.inc"   /* P0 of the core split (2026-11-19) */
+/* The clock the tick takes its step from (088DD6A8, microseconds; only 088DAD30 reads it).
+ * The game thread's own frame times are uneven (it waits for the render thread, the screen slots, its own vblank), while
+ * the pictures appear at even vblanks: a step measured on this thread makes motion jerk, and the game's 1/60 s floor never
+ * gives the long frames back, so the clock ran 3-5 % fast. Here the step is whole display periods: one for every frame,
+ * plus the vblanks a picture really stayed longer (counted by the display thread), kept near the real clock. */
+#define DISPLAY_PERIOD_US 16683
+#define STEP_MAX_DRIFT_US (4 * DISPLAY_PERIOD_US)
+#define STEP_STALL_US 100000      /* the game's own longest step */
+#define STEP_MAX_REPEATS 3
+int32_t vrwg_repeated_vblanks(void);   /* vrw_gxm_vita.c */
+void native_reference_088DD6A8(void);
+void psp_func_088DD6A8(void){
+    static uint32_t last_real, clock; static int32_t drift, pending, repeats_seen; static int started;
+    native_reference_088DD6A8();
+    const uint32_t real = psp_cpu.r[2];   /* v0, the result */
+    const int32_t repeats = vrwg_repeated_vblanks();
+    if (!started) { started = 1; last_real = clock = real; repeats_seen = repeats; return; }
+    const uint32_t elapsed = real - last_real;
+    last_real = real;
+    pending += repeats - repeats_seen; repeats_seen = repeats;
+    if (pending > STEP_MAX_REPEATS) pending = STEP_MAX_REPEATS;
+    uint32_t step = elapsed;
+    const int32_t due = elapsed > STEP_STALL_US ? 0 : drift + (int32_t)elapsed;
+    if (elapsed > STEP_STALL_US || due > STEP_MAX_DRIFT_US || due < -STEP_MAX_DRIFT_US) { drift = 0; pending = 0; }
+    else {
+        int32_t periods = 1;
+        while (pending > 0 && due > periods * DISPLAY_PERIOD_US + DISPLAY_PERIOD_US / 2) { periods++; pending--; }
+        if (pending < 0 && periods == 1) pending++;   /* a late wake counted as a repeat, then taken back */
+        step = (uint32_t)(periods * DISPLAY_PERIOD_US);
+        drift = due - (int32_t)step;
+    }
+    clock += step;
+    psp_cpu.r[2] = clock;
+}
 void native_reference_088DAD30(void);
 void psp_func_088DAD30(void){   /* the tick */
     const uint64_t t = sceKernelGetProcessTimeWide();

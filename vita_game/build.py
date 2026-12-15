@@ -383,6 +383,7 @@ def compile_one(item):
         if name=='native-renderer':flags+=['-DSHO_N2_CAPTURE','-DSHO_N2_BENCH']   # the N2 capture in bench mode (tagged frames only, bench/sho_rec_n2.h)
     if name=='native-host':
         flags+=[f'-DSHO_GAME_VERSION="{RELEASE}"']
+        if os.environ.get('SHO_IMAGE_CHANGED'):flags+=['-DSHO_IMAGE_CHANGED="'+os.environ['SHO_IMAGE_CHANGED']+'"']   # builder: the player's image is a translation or a patch
         if BASELINE_P278:flags+=[f'-DSHO_PROFILE_NAME="{LABEL or "base01"}"']
     if name=='runtime-iofilemgr':
         flags+=['-I'+str(ROOT/'repo/src/hle')]
@@ -821,7 +822,7 @@ def compile_all():
             lean_text=lean_text.replace(d,'void native_reference_088E9BC0(void) { psp_body_088E9BC0(0x088E9BC0u); }')
         if os.environ.get('SHO_SHADOW_NATIVE','1')=='1':   # shadow1: foot shadows (shadow_native.c, ngx_shadow.inc)
             for a in ('0886C8A0','088EB674','08823844',   # 08823844: streetd2 diagnostic
-                      '088DAD30','088F54B8','088DC644','088D7C00','0892C280','088DBDD8','08913178','08883D38','0887EA2C','0887FC84','0887FC08','08880230','08848B18','088E7B68','0887EA84','0886A1AC','088E1034','088F50E0','088B4A2C','088141A8','08881794','0889EA24'):   # 088141A8: P1 frame_close.inc (the camera director's DoRender); streetd3: stage_diag.c (088F50E0: vrw48 the item picture; 088B4A2C: vrw50 the status box)
+                      '088DAD30','088DD6A8','088F54B8','088DC644','088D7C00','0892C280','088DBDD8','08913178','08883D38','0887EA2C','0887FC84','0887FC08','08880230','08848B18','088E7B68','0887EA84','0886A1AC','088E1034','088F50E0','088B4A2C','088141A8','08881794','0889EA24'):   # 088141A8: P1 frame_close.inc (the camera director's DoRender); streetd3: stage_diag.c (088F50E0: vrw48 the item picture; 088B4A2C: vrw50 the status box)
                 d=f'void psp_func_{a}(void) {{ psp_body_{a}(0x{a}u); }}'
                 assert lean_text.count(d)<=1,a
                 lean_text=lean_text.replace(d,f'void native_reference_{a}(void) {{ psp_body_{a}(0x{a}u); }}')

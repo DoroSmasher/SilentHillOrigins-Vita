@@ -107,23 +107,25 @@ def get_sdk():
 
 # ---- images ----
 def image_kind(iso):
-    """'psp' (clean ULUS10285), 'psp-modified' (ULUS10285 with another game program: a patch or a translation),
-    'psp-other' (another PSP game or version), 'ps2' (SLES-55147) or 'other'."""
+    """'psp' (ULUS10285 with the original game program), 'psp-data' (the same code, other texts or tables in it),
+    'psp-modified' (changed game code), 'psp-other' (another PSP game or version, or no readable program),
+    'ps2' (Europe SLES-55147 or USA SLUS-21731) or 'other'."""
     sys.path.insert(0, str(HERE))
-    from sho_builder import read_file, sfo_disc_id, BOOT_BIN_SHA256
+    from sho_builder import read_file, sfo_disc_id, game_program
     try: sfo = read_file(iso, '/PSP_GAME/PARAM.SFO')
     except Exception: sfo = None
     if sfo:
         if sfo_disc_id(sfo) != 'ULUS10285': return 'psp-other'
-        boot = read_file(iso, '/PSP_GAME/SYSDIR/BOOT.BIN') or b''
-        return 'psp' if hashlib.sha256(boot).hexdigest() == BOOT_BIN_SHA256 else 'psp-modified'
+        program, changed = game_program(iso)
+        if not program: return 'psp-other'
+        return {None: 'psp', 'data': 'psp-data', 'code': 'psp-modified'}[changed]
     try: cnf = read_file(iso, '/SYSTEM.CNF') or b''
     except Exception: cnf = b''
-    return 'ps2' if b'SLES_551.47' in cnf else 'other'
+    return 'ps2' if b'SLES_551.47' in cnf or b'SLUS_217.31' in cnf else 'other'
 
 
 def detect(files):
-    out = {'psp': [], 'ps2': [], 'psp-modified': [], 'other': []}
+    out = {'psp': [], 'ps2': [], 'psp-data': [], 'psp-modified': [], 'other': []}
     for iso in files:
         k = image_kind(iso)
         out[k if k in out else 'other'].append(str(iso))
@@ -174,7 +176,7 @@ def link_or_copy(src, dst):
 
 
 # ---- the build ----
-def build(psp, ps2, groups, hd, internal):
+def build(psp, ps2, groups, hd, internal, modified):
     t0 = time.time()
     WORK.mkdir(exist_ok=True)
     art = ROOT / 'livearea_art.zip'
@@ -197,7 +199,8 @@ def build(psp, ps2, groups, hd, internal):
         get_zip_tool(ZIG, ZIG['exe']); get_sdk()
         if base.exists(): shutil.rmtree(base)
         run([sys.executable, HERE / 'sho_builder.py', '--iso', psp, '--work', base, '--zig', ZIG['exe'],
-             '--sdk', SDK['dir'], *(['--internal'] if internal else [])], 'the game build')
+             '--sdk', SDK['dir'], *(['--internal'] if internal else []),
+             *(['--allow-modified'] if modified else [])], 'the game build')
         part_done(base, stamp)
 
     # 2. the PS2 models
@@ -279,23 +282,26 @@ def main():
     hd, internal = '--hd-movies' in a, '--internal' in a
     if not psp:   # console use: the images next to BUILD.bat
         found = detect(sorted(set(ROOT.glob('*.iso')) | set(ROOT.glob('*.ISO'))))
-        if not found['psp']: fail('no image of Silent Hill Origins (PSP, USA, ULUS10285) in %s' % ROOT)
-        psp = found['psp'][0]
+        usable = found['psp'] + found['psp-data'] + found['psp-modified']
+        if not usable: fail('no image of Silent Hill Origins (PSP, USA, ULUS10285) in %s' % ROOT)
+        psp = usable[0]
         if not ps2 and found['ps2']: ps2 = found['ps2'][0]
         if groups is None and ps2: groups = ','.join(GROUPS)
     psp = Path(psp)
     kind = image_kind(psp) if psp.is_file() else None
-    if kind == 'psp-modified': fail('%s is ULUS10285, but patched or translated: use a clean dump of the USA UMD' % psp)
-    if kind != 'psp': fail('%s is not Silent Hill Origins for PSP, USA (ULUS10285), as .iso' % psp)
+    if kind == 'psp-modified' and '--allow-modified' not in a:
+        fail('%s has changed game code (a translation or a patch). It may not build or may not work.\n'
+             'To try anyway, add --allow-modified.' % psp)
+    if kind not in ('psp', 'psp-data', 'psp-modified'): fail('%s is not Silent Hill Origins for PSP, USA (ULUS10285), as .iso' % psp)
     if ps2:
         ps2 = Path(ps2)
         if not ps2.is_file() or image_kind(ps2) != 'ps2':
-            fail('%s is not Silent Hill Origins for PS2, Europe (SLES-55147), as .iso' % ps2)
+            fail('%s is not Silent Hill Origins for PS2, Europe (SLES-55147) or USA (SLUS-21731), as .iso' % ps2)
     groups = [g for g in (groups or '').split(',') if g]
     bad = [g for g in groups if g not in GROUPS]
     if bad: fail('unknown PS2 group: %s (travis, monsters, cutscene)' % ', '.join(bad))
-    if (groups or hd) and not ps2: fail('the PS2 choices need the PS2 image (Europe, SLES-55147)')
-    build(psp, ps2, groups, hd, internal)
+    if (groups or hd) and not ps2: fail('the PS2 choices need the PS2 image (Europe SLES-55147 or USA SLUS-21731)')
+    build(psp, ps2, groups, hd, internal, kind == 'psp-modified')
 
 
 if __name__ == '__main__':

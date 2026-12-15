@@ -58,8 +58,9 @@ class Archive:
 
 
 def ps2_disc_ok(iso):
-    """the European release SLES-55147 only (the converter was made and checked with it)"""
+    """the European (SLES-55147) or the USA release (SLUS-21731): their models give the same pack, byte for byte"""
     e = [x for x in iso_ls(iso) if x[0].upper().endswith('SYSTEM.CNF')]
     if not e: return False
     with open(iso, 'rb') as f:
-        f.seek(e[0][1] * 2048); return b'SLES_551.47' in f.read(e[0][2])
+        f.seek(e[0][1] * 2048); cnf = f.read(e[0][2])
+    return b'SLES_551.47' in cnf or b'SLUS_217.31' in cnf

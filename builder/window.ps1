@@ -60,7 +60,7 @@ $pspBox.TabStop = $false
 $pspBrowse = New-Button 'Choose...' 580 32 110
 $pspNote = New-Label '' 12 60 680 20 $null
 
-New-Label '2. Your PS2 image (optional): Silent Hill Origins, Europe, SLES-55147, .iso' 12 90 680 20 $bold | Out-Null
+New-Label '2. Your PS2 image (optional): Silent Hill Origins, USA (SLUS-21731) or Europe (SLES-55147), .iso' 12 90 680 20 $bold | Out-Null
 $ps2Box = New-Box 12 112 450
 $ps2Box.TabStop = $false
 $ps2Browse = New-Button 'Choose...' 470 110 110
@@ -88,6 +88,7 @@ $logBox.Font = New-Object System.Drawing.Font('Consolas', 8.5)
 $logBox.Location = New-Object System.Drawing.Point(12, 572); $logBox.Size = New-Object System.Drawing.Size(680, 150)
 $form.Controls.Add($logBox)
 
+$script:changedCode = $false   # the PSP image's game code is not the original one
 $checks = @($cTravis, $cMonsters, $cCutscene, $cMovies)
 
 function Update-Form {
@@ -109,12 +110,17 @@ function Update-Form {
 function Set-Image([string]$file, [string]$want) {
     $d = Invoke-Detect $file
     if ($want -eq 'psp') {
-        if ($d -and $d.psp.Count) { $pspBox.Text = $file; $pspNote.Text = 'OK: Silent Hill Origins, PSP, USA.' }
-        elseif ($d -and $d.'psp-modified'.Count) { $pspNote.Text = 'This ULUS10285 image is patched or translated: use a clean dump of the USA UMD.' }
+        if ($d -and ($d.psp.Count -or $d.'psp-data'.Count -or $d.'psp-modified'.Count)) {
+            $pspBox.Text = $file
+            $script:changedCode = [bool]$d.'psp-modified'.Count
+            $pspNote.Text = if ($d.psp.Count) { 'OK: Silent Hill Origins, PSP, USA.' }
+                elseif ($d.'psp-data'.Count) { 'OK: Silent Hill Origins, PSP, USA, with changed texts (a translation).' }
+                else { 'Modified USA image: its game code is changed. It may not work (you are asked before the build).' }
+        }
         else { $pspNote.Text = 'Not the right image: ' + [System.IO.Path]::GetFileName($file) + ' (needs PSP, USA, ULUS10285).' }
     } else {
-        if ($d -and $d.ps2.Count) { $ps2Box.Text = $file; $ps2Note.Text = 'OK: Silent Hill Origins, PS2, Europe.'; foreach ($c in $checks) { $c.Checked = $true } }
-        else { $ps2Note.Text = 'Not the right image: ' + [System.IO.Path]::GetFileName($file) + ' (needs PS2, Europe, SLES-55147).' }
+        if ($d -and $d.ps2.Count) { $ps2Box.Text = $file; $ps2Note.Text = 'OK: Silent Hill Origins, PS2.'; foreach ($c in $checks) { $c.Checked = $true } }
+        else { $ps2Note.Text = 'Not the right image: ' + [System.IO.Path]::GetFileName($file) + ' (needs PS2, SLUS-21731 or SLES-55147).' }
     }
     Update-Form
 }
@@ -127,7 +133,7 @@ function Select-Iso([string]$title) {
 }
 
 $pspBrowse.Add_Click({ $f = Select-Iso 'Your PSP image (USA, ULUS10285)'; if ($f) { Set-Image $f 'psp' } })
-$ps2Browse.Add_Click({ $f = Select-Iso 'Your PS2 image (Europe, SLES-55147)'; if ($f) { Set-Image $f 'ps2' } })
+$ps2Browse.Add_Click({ $f = Select-Iso 'Your PS2 image (USA SLUS-21731 or Europe SLES-55147)'; if ($f) { Set-Image $f 'ps2' } })
 $ps2Clear.Add_Click({ $ps2Box.Text = ''; $ps2Note.Text = 'No PS2 image: the PSP models and movies.'; foreach ($c in $checks) { $c.Checked = $false }; Update-Form })
 foreach ($c in $checks) { $c.Add_CheckedChanged({ Update-Form }) }
 $open.Add_Click({ Start-Process explorer.exe (Join-Path $Work 'FOR_VITA') })
@@ -170,6 +176,11 @@ $timer.Add_Tick({
 
 $build.Add_Click({
     $args2 = @('-u', ('"' + $Easy + '"'), '--psp', ('"' + $pspBox.Text + '"'))
+    if ($script:changedCode) {
+        $r = [System.Windows.Forms.MessageBox]::Show($form, "The game code in this image is not the original one (a translation or a patch).`r`n`r`nThis port is made for the original USA version. The build may stop, or the game may crash or misbehave.`r`n`r`nBuild it anyway?", 'Modified image', 'YesNo', 'Warning')
+        if ($r -ne 'Yes') { return }
+        $args2 += '--allow-modified'
+    }
     if ($ps2Box.Text) {
         $g = @(); if ($cTravis.Checked) { $g += 'travis' }; if ($cMonsters.Checked) { $g += 'monsters' }; if ($cCutscene.Checked) { $g += 'cutscene' }
         $args2 += @('--ps2', ('"' + $ps2Box.Text + '"'), '--groups', $(if ($g.Count) { $g -join ',' } else { '""' }))
@@ -200,7 +211,8 @@ $form.Add_FormClosing({
 
 # ---- start: the images next to BUILD.bat ----
 $found = Invoke-Detect $null
-if ($found -and $found.psp.Count) { Set-Image $found.psp[0] 'psp' } else { $pspNote.Text = 'Choose your image, or put it next to BUILD.bat and start again.' }
+$usable = @(); if ($found) { $usable = @($found.psp) + @($found.'psp-data') + @($found.'psp-modified') | Where-Object { $_ } }
+if (@($usable).Count) { Set-Image @($usable)[0] 'psp' } else { $pspNote.Text = 'Choose your image, or put it next to BUILD.bat and start again.' }
 if ($found -and $found.ps2.Count) { Set-Image $found.ps2[0] 'ps2' } else { $ps2Note.Text = 'No PS2 image: the PSP models and movies.' }
 Update-Form
 $form.Add_Shown({ $build.Focus() | Out-Null })
