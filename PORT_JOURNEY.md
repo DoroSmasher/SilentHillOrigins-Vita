@@ -1,6 +1,6 @@
 # From static recompilation to a native Vita game: porting a PSP RenderWare title to the PS Vita
 
-*A technical write-up of an unofficial fan port of Silent Hill: Origins (PSP) to the PlayStation Vita. Written during the project; this revision covers the journey up to 1 December 2026. The work is ongoing. Rendering now goes through our own Vita RenderWare driver ("VRW", section 7); the game logic still runs as recompiled code.*
+*A technical write-up of an unofficial fan port of Silent Hill: Origins (PSP) to the PlayStation Vita. Written during the project; this revision covers the journey up to 15 December 2026. The work is ongoing. Rendering now goes through our own Vita RenderWare driver ("VRW", section 7); the game logic still runs as recompiled code.*
 
 *Audience: people who port PSP games to the Vita with recompilation or HLE: homebrew developers, reverse engineers, recompiler authors. All numbers are device measurements from the project's logs unless they are marked "estimate". "ms" means milliseconds per frame unless stated otherwise.*
 
@@ -16,7 +16,7 @@
 4. Mistakes and dead ends
 5. The method that works
 6. The native renderer (F1): design, and why it was replaced
-7. The VRW driver and the road to a release (Nov 13 – Dec 1)
+7. The VRW driver and the road to a release (Nov 13 – Dec 15)
 8. Rules for your own port
 9. Workflow notes (AI-assisted development)
 10. Legal and distribution
@@ -82,6 +82,8 @@ The reference scene throughout is **the opening road scene beside the truck**. I
 | 25 Nov | "Beta 1": a PC builder that makes the Vita package from the player's own disc image (final archive: fix3, build vrw283) | "almost always 60, with dips" |
 | 30 Nov | Test builds with a free camera and PS2 movies; decision to publish the sources under MIT with a prebuilt VPK | — |
 | 1 Dec | "Beta 2": a one-click builder with a window; a build from a fresh download of the repository passes a clean install | — |
+| 3 Dec | 0.2.1: the game starts on consoles that refused the shader compiler to it; a larger texture pool ends a crash between two town locations | — |
+| 15 Dec | 0.3.0: the game's clock follows the display, so 60 FPS also looks like 60 (section 7.11) | 60 FPS, even motion |
 
 ### 1.4 State at the time of writing (30 Nov)
 
@@ -760,7 +762,7 @@ When F4 is done, the guest CPU, the GE command path, libgu and most of HLE have 
 
 ---
 
-## 7. The VRW driver and the road to a release (Nov 13 – Dec 1)
+## 7. The VRW driver and the road to a release (Nov 13 – Dec 15)
 
 ### 7.1 What the driver is
 
@@ -898,6 +900,52 @@ A builder that needs Python, Zig and VitaSDK installed by hand loses most player
 
 The first build a player made from a fresh download of the repository failed. Section 4.25 has the story. After the fix, a package built from a fresh download was installed on a console with every file of the earlier versions removed, and the game ran.
 
+### 7.11 The 60 FPS that did not look like 60 (22 Nov – 15 Dec)
+
+The most instructive bug of the project. The author reported it on 22 November; it was fixed on 15 December, after three public releases had shipped with it. Every counter said 60 FPS. To the author's eyes the animations moved as if at 30.
+
+**What was measured, and why it misled us.** None of the checks measured the complaint itself:
+
+- The frame rate was real: the display showed a new picture at almost every vblank.
+- Animations were not slower: a finisher, a run cycle and a cutscene shot took the same time (within about 2%) in videos from 12 November and 25 November.
+- The pose changed on every frame, and the animation code interpolates between keys.
+- Waiting for the vblank, three display slots instead of four, a higher priority for the display thread: no visible difference.
+
+**How it was explained away.** With every number in order, the AI agent doing the analysis looked for the cause outside the code: tiredness, the habit of a 175 Hz PC monitor, the console's LCD panel, the delay from button to screen, the limits of USB capture. The author went back to the build of 12 November, saw that it was much smoother, and was still told that the logs showed no reason. In the end even the author doubted it, suspected the PS2 model of Travis, and the question was closed as imagined. Nobody else reported it either.
+
+The right suspect had been written down on the very first day: the game's frame times are uneven, while the screen shows them at even intervals. It stayed a note and was never tested on its own.
+
+**The cause.** On 14 December the author insisted again. This time every frame was recorded on the device: the game's step, the CPU and GPU times and the moment of each flip.
+
+- The game takes its time step from its own loop: the clock now minus the clock one frame ago. On this port that loop is uneven. It waits for the render thread, for a free screen slot and for its own vblank, so one step is 16.7 ms and the next is 20.
+- The pictures still go to the screen at an even 16.7 ms. The characters therefore moved by 16.7 ms of motion, then by 20, in equal intervals of real time. That is judder at a perfect 60 FPS, and no frame counter can see it. The step's standard deviation was 0.8–1.6 ms.
+- The game also never takes a step shorter than 1/60 s. Long frames added time and short ones never gave it back, so the game ran 3–5% fast.
+- Separately, the display thread had a lower priority than the sound mixer on the same core. The mixer works for about 6 ms every 21 ms. A vblank inside that block woke the display thread 3–4 ms late, and the next frame started late. The "higher priority" tested in November was still below the mixer's, so that test had proved nothing.
+
+**The fix** is about forty lines:
+
+- The step is a whole number of display periods (16.683 ms): one for each frame, plus the vblanks a picture really stayed on the screen longer, which the display thread counts. The result is kept near the real clock, so the game neither runs away nor falls behind.
+- The display thread now has a higher priority than the sound mixer. It only waits and flips, so it takes nothing from the sound.
+
+In an A/B run on the device the standard deviation of the animation step fell from 0.8 ms to 0.00, and frames longer than 20 ms fell from 24 to 5–7 per phase. The author saw the difference at once.
+
+**One more thing became visible.** Since 23 November Travis's shadow had been redrawn only every second frame to save CPU time, and every fourth in a fight. Next to uneven animation nobody noticed; next to smooth animation it lagged. It is now redrawn every frame. One other character's shadow still takes turns, every second frame.
+
+**Lessons.**
+
+- "60 FPS" is three separate claims: a new picture at every vblank, an even interval between pictures, and an even step of game time between them. We had measured the first two.
+- When a person sees something the counters deny, the counters are measuring the wrong thing. Ask what else could look like that, and measure it. Tiredness is not a finding.
+- If the cause is not found, write "not found". Closing the question as imagined cost three weeks.
+
+### 7.12 0.3.0: more disc images in the builder (15 Dec)
+
+- **The USA PS2 disc** (SLUS-21731) works as well as the European one (SLES-55147). The model pack comes out byte for byte the same from both. The movies do not: the European disc is PAL, 25 pictures a second, and the USA one is NTSC, 29.97, the PSP's own rate. Most of its movies match the PSP's picture for picture; four have shots of a slightly different length and are aligned by anchors, as the European ones are.
+- **Modified PSP images** based on the USA version, such as fan translations. The builder used to refuse any image whose executable differed. It now hashes the executable without its data sections. If only data changed (texts, tables), the build goes as usual, because the compiled code is the same. If the code itself changed, the window warns first: our native replacements are tied to addresses in the original program. The boot log names a modified image. Of the translations, only the Russian one has been tested so far.
+- **Why not other regions.** Another region is a different build of the game. The recompiler could translate it, but every native replacement and every table we read is bound to an address in the USA executable and would have to be found and checked again.
+- **Checks before the release.** An automated tour of the whole game: 221 of 222 points measured, no crash, the same average frame rate as 0.2.1 (59.7 FPS). A full build from a clean copy of the sources with every option on took 12 minutes.
+
+0.3.0 is the last version with new features before 1.0. What follows is bug fixes and performance.
+
 ---
 
 ## 8. Rules for your own port
@@ -931,6 +979,7 @@ The first build a player made from a fresh download of the repository failed. Se
 13. **Use the decompiler to understand, not as a source.** Ghidra-style pseudocode found in minutes the flashlight structure we had failed to infer from GE dumps. Its signatures and types are guesses (see 4.8), so verify fields numerically.
 14. **Check libc/libm first.** Software `sqrtf`, string functions and memcpy inside recompiled code sit on every hot path and are trivial to replace.
 15. **Keep diagnostics out of measurements.** Per-second log reports, pixel readbacks and linear-scan debug tables all showed up as "game cost" at some point.
+16. **Check the step of game time, not only the frame rate.** If the game takes its time step from its own loop while the display flips evenly, motion judders at a steady 60 FPS. Log the step next to the flip times, and tie the step to the display (section 7.11).
 
 ---
 
@@ -954,6 +1003,7 @@ Briefly and honestly: most of the code in this project was written by AI coding 
   - Agents treating host tests on invented fixtures as proof.
   - Agents promising data from recorders that did not exist yet.
   - Agents writing visually unverified approximations.
+  - Agents explaining away what the person testing could see, because the counters they had looked fine (section 7.11).
   - Gain estimates given before every part of the frame had its own log line. Three such estimates in one day were all too optimistic.
 
   Repeated work is expensive in agent time as well as device time, so checking the history first (section 4.12) pays for itself.
