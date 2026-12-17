@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org): `0.x` while the port is in development.
 
+## [Unreleased]
+
+### Fixed
+- The first line of `boot.log` names the version of the port (`Silent Hill Origins Vita 0.3.0`). Until now every release
+  had the same internal number there, `02.20`.
+
 ## [0.3.0] - 2026-12-15
 
 ### Fixed

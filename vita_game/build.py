@@ -49,6 +49,7 @@ SDK=Path(os.environ.get('SHO_VITASDK',str(ROOT/'tools/vita-native/vitasdk'))).re
 # GAME/optimization; default: this worktree's bringup/.
 GAME=Path(os.environ.get('SHO_GAME_CODE',str(ROOT/'bringup'))).resolve()
 OUT=Path(os.environ.get('SHO_BUILD_OUT',str(ROOT/'bringup/vita-game'))).resolve()
+PORT_VERSION='0.3.0'   # the port's version, as in CHANGELOG.md and the release tag: the first line of boot.log
 VERSION='02.20'
 # VERSION is the pipeline/base version: APP_VER and the validator's choice of
 # checks follow it. An experiment build only adds a label (SHO_BUILD_LABEL,
@@ -382,7 +383,7 @@ def compile_one(item):
         flags+=['-DSHO_BENCH_REC']   # bench F1 recorder: its hooks, ngu's frame tag, the adapter instead of the stubs
         if name=='native-renderer':flags+=['-DSHO_N2_CAPTURE','-DSHO_N2_BENCH']   # the N2 capture in bench mode (tagged frames only, bench/sho_rec_n2.h)
     if name=='native-host':
-        flags+=[f'-DSHO_GAME_VERSION="{RELEASE}"']
+        flags+=[f'-DSHO_GAME_VERSION="{RELEASE}"',f'-DSHO_PORT_VERSION="{PORT_VERSION}"']
         if os.environ.get('SHO_IMAGE_CHANGED'):flags+=['-DSHO_IMAGE_CHANGED="'+os.environ['SHO_IMAGE_CHANGED']+'"']   # builder: the player's image is a translation or a patch
         if BASELINE_P278:flags+=[f'-DSHO_PROFILE_NAME="{LABEL or "base01"}"']
     if name=='runtime-iofilemgr':

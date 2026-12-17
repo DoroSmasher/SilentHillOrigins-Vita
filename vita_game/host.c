@@ -367,6 +367,7 @@ int main(void){
  /* Claude 126: the card writes of this log on their own thread (log126.c). */
  {extern int sho_log_async(FILE*,const char*);extern void sho_log_drain(void);
   const int async_rc=sho_log_async(stderr,"ux0:data/sho_native/boot.log");atexit(sho_log_drain);
+  fprintf(stderr,"Silent Hill Origins Vita " SHO_PORT_VERSION "\n");
   fprintf(stderr,"LOG126 async_writer=%d rc=%d\n",async_rc==0,async_rc);}
  fprintf(stderr,"SHO NATIVE FULL ARM GAME " SHO_GAME_VERSION " x2 proven-GXM24 CPU-packets cached-stream GE-sum32 R16 lean-codegen profiler GPU-model43 mixed-PRIM exact-early-clip exclusive-wall44 local-GPR87-fused-memory geometry88-pinned-prepared-retry90-auto-AB32 pinned-fused87-game-control resident-IntroRoad93-pinned lightH-normalized94 indexed-resident95 homogeneous-decoded96 independent-cull97 own-target-proof98 indexed-decoded99 Claude-c4-pinned100 early-static-clip-bypass101 record-replay102 refresh-original103 matrix-value-memo104 native-matrix-chains105 palette-branches106 whole-palette107 vertex-stage108 weighted-GPU-skin109 texture-versions110 weighted-batch111 eviction-versions112 weighted-1024-113 RW-native-record115 mesh-material117\n");
 #ifdef SHO_IMAGE_CHANGED
